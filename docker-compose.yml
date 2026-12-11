@@ -24,6 +24,10 @@ services:
         condition: service_healthy
     environment:
       DATABASE_URL: postgresql://${POSTGRES_USER:-jobagg}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-jobagg}?schema=public
+      # Optional integrations (empty if unset in .env):
+      # SERPAPI_KEY enables the Google Jobs source (LinkedIn/Indeed/Glassdoor).
+      SERPAPI_KEY: ${SERPAPI_KEY:-}
+      JOB_SEARCH_KEYWORDS: ${JOB_SEARCH_KEYWORDS:-}
     ports:
       - "${APP_PORT:-3000}:3000"
 

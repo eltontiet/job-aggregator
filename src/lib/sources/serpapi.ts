@@ -17,6 +17,9 @@ interface SerpApiGoogleJob {
 }
 
 interface SerpApiResponse {
+  // SerpApi's Google Jobs engine returns results under `jobs_results`
+  // (older/alternate shapes used `jobs` — accept both).
+  jobs_results?: SerpApiGoogleJob[];
   jobs?: SerpApiGoogleJob[];
   error?: string;
 }
@@ -59,7 +62,7 @@ export const serpApiGoogleJobsSource: JobSource = {
       const payload = (await response.json()) as SerpApiResponse;
       if (payload.error) throw new Error(`SerpApi error: ${payload.error}`);
 
-      for (const job of payload.jobs ?? []) {
+      for (const job of payload.jobs_results ?? payload.jobs ?? []) {
         if (!job.job_id || !job.title) continue;
         const via = (job.via ?? "").toLowerCase();
         const source = via.includes("linkedin")
@@ -75,7 +78,8 @@ export const serpApiGoogleJobsSource: JobSource = {
 
         const description = stripHtml(job.description);
         const { salaryMin, salaryMax, currency } = parseSalary(job.detected_extensions?.salary ?? "");
-        const applyLink = job.share_link || job.link || job.apply_options?.[0]?.link;
+        // Prefer the direct apply/posting link over SerpApi's Google share URL.
+        const applyLink = job.apply_options?.[0]?.link || job.share_link || job.link;
         if (!applyLink) continue;
 
         const tags = [...new Set([...(job.extensions ?? []).map((t) => t.toLowerCase()), ...extractSkills(`${job.title} ${description}`)])];

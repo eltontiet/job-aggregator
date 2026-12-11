@@ -131,6 +131,11 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
   IPs), so their direct adapters exist but usually fail gracefully with a
   logged `IngestionRun`. The reliable VPS route to all three portals is
   `serpapi.ts` (Google Jobs; free `SERPAPI_KEY`, aggregate cost per query).
+  SerpApi returns results under `jobs_results` (not `jobs` — adapter accepts
+  both) and each job's direct posting link is in `apply_options[0].link`
+  (preferred over the Google `share_link`). Compose must pass `SERPAPI_KEY`
+  (and `JOB_SEARCH_KEYWORDS`) into the app container — see `docker-compose.yml`;
+  changing `.env` requires recreating the app (`docker compose up -d`).
 - **Skill detection** (`src/lib/skills.ts`): word-boundary regex over a curated
   vocabulary. **Extend `SKILLS` when matching quality matters** — it drives both
   resume skills and description-skill detection. (Server-side only: uses regex
@@ -168,6 +173,9 @@ Gotchas learned the hard way:
 - **Docker Desktop on the Windows dev machine may not be running.** If
   `docker ps` fails to connect to the pipe, start
   `C:\Program Files\Docker\Docker\Docker Desktop.exe` and wait for the engine.
+- **`docker compose` fails to parse `.env`** (e.g. "unexpected character # in
+  variable name"): a stray-text first line got prepended when editing `.env`
+  by hand. Inspect masked (`ForEach-Object` replacing values) and fix line 1.
 - **App restart-looping with `exec ./docker-entrypoint.sh: no such file or
   directory`** = CRLF line endings crept into the working copy of
   `docker-entrypoint.sh` (Windows tools can rewrite it despite
@@ -240,9 +248,11 @@ Gotchas learned the hard way:
   `origin/main`; `.env` verified untracked before pushing.
 - **Portal sources (2026-12-11)**: LinkedIn adapter verified live (20 jobs in
   local DB, majority with JSON-LD descriptions); Indeed/Glassdoor direct
-  adapters verified to 403-fail gracefully; SerpApi Google Jobs adapter coded
-  but untested without a key. Jobs page + `/api/jobs` support `location=`
-  (and `source=`) filters, verified live (e.g. `location=Berlin`).
+  adapters verified to 403-fail gracefully; SerpApi Google Jobs adapter
+  verified live with the user's key (20 jobs: 5 google-linkedin, 1
+  google-indeed, 0 google-glassdoor in the default queries, 14 other portals;
+  dedup re-run clean; URLs prefer direct apply links). Jobs page + `/api/jobs`
+  support `location=` (and `source=`) filters, verified live (`location=Berlin`).
 - Scaffold **complete and verified**: production Docker build passes; health
   endpoint, all five pages, seed, live ingestion (100 RemoteOK + 300 Arbeitnow
   jobs at verification time, dedup confirmed on re-fetch), resume skill
@@ -274,6 +284,15 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-11 — SerpApi key added by user and tested.** User added
+  `SERPAPI_KEY` to `.env` and asked for a test. → Found Compose wasn't passing
+  the key into the app (added passthrough for `SERPAPI_KEY`/`JOB_SEARCH_KEYWORDS`),
+  fixed a garbled `.env` first line that broke Compose parsing, and fixed the
+  adapter to read SerpApi's `jobs_results` array (it previously read `jobs`
+  and silently fetched 0). Verified live: 20 jobs ingested (5 LinkedIn,
+  1 Indeed, 14 other portals via Google; Glassdoor didn't surface in the
+  default queries), dedup re-run clean (0 created / 20 updated), URLs switched
+  to direct `apply_options` posting links. ~11 SerpApi searches used in testing.
 - **2026-12-11 — LinkedIn/Indeed/Glassdoor sources + location filter, at user's
   request.** → Added direct adapters for LinkedIn (working from residential IP;
   JSON-LD description enrichment, sequential pacing against 429s), Indeed and
