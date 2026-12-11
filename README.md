@@ -86,6 +86,10 @@ prisma/seed.mjs               sample jobs + sample resume for an instant demo
 src/lib/db.ts                 Prisma singleton
 src/lib/sources/              ingestion adapters (NormalizedJob) — add new boards here
   remoteok.ts, arbeitnow.ts   working keyless sources
+  linkedin.ts                 LinkedIn public guest search (+ JSON-LD descriptions)
+  indeed.ts, glassdoor.ts     best-effort direct scrapers (usually bot-blocked, see below)
+  serpapi.ts                  Google Jobs via SerpApi: aggregates LinkedIn/Indeed/
+                              Glassdoor reliably; needs a free SERPAPI_KEY in .env
 src/lib/ingest.ts             fetch → upsert (dedup on source+externalId) → log run
 src/lib/skills.ts             skill vocabulary + extractSkills()
 src/lib/matching.ts           rule-based match scoring → MatchReport
@@ -108,8 +112,11 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 2. **Resume upload**: accept PDF/DOCX and extract text server-side.
 3. **LLM tailoring**: per-job suggestions (bullet rewrites, keywords to add) via an
    LLM API — the `MatchReport` shape is designed to be extended, not replaced.
-4. **More sources**: Adzuna, USAJobs, or a company's Greenhouse/Lever public board
-   (implement `JobSource` in `src/lib/sources/`, register in `index.ts`).
+4. **More sources**: LinkedIn/Indeed/Glassdoor adapters are in — note the direct
+   scrapers are often bot-blocked (403 from most IPs, nearly always from VPS
+   datacenter IPs), which is why the SerpApi Google Jobs source exists as the
+   reliable route to those portals. Still possible: Adzuna, USAJobs, company
+   Greenhouse/Lever boards (implement `JobSource`, register in `index.ts`).
 5. **Scheduled ingestion inside the app** + alerts ("3 new jobs ≥80% match").
 6. **Smarter recommendations**: embedding-based matching (`pgvector`), salary/location filters,
    saved searches (the `SearchProfile` model is already there).
@@ -120,7 +127,7 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/health` | liveness + DB check |
-| `GET /api/jobs?q=&remote=true&sort=` | jobs with match vs latest resume |
+| `GET /api/jobs?q=&location=&source=&remote=true&limit=` | jobs with match vs latest resume (Jobs page has location/source filter inputs) |
 | `POST /api/ingest` `{source?}` | fetch & upsert from all/one source |
 | `POST /api/resumes` `{name?, rawText}` | save resume, auto-detect skills |
 | `POST /api/applications` `{jobId}` / `PATCH /api/applications/:id` `{status}` | track & move applications |

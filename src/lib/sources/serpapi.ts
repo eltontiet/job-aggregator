@@ -1,0 +1,103 @@
+import { extractSkills } from "../skills";
+import { getSearchQueries, parseSalary } from "./html";
+import { stripHtml, type JobSource, type NormalizedJob } from "./types";
+
+interface SerpApiGoogleJob {
+  job_id?: string;
+  title?: string;
+  company_name?: string;
+  location?: string;
+  description?: string;
+  via?: string;
+  share_link?: string;
+  link?: string;
+  apply_options?: { link?: string }[];
+  extensions?: string[];
+  detected_extensions?: { salary?: string };
+}
+
+interface SerpApiResponse {
+  jobs?: SerpApiGoogleJob[];
+  error?: string;
+}
+
+/**
+ * Google Jobs via SerpApi — the reliable way to aggregate the big portals
+ * (LinkedIn, Indeed, Glassdoor, ZipRecruiter, ...) from a VPS, because SerpApi
+ * fetches them from its own infrastructure instead of getting your IP blocked.
+ *
+ * Requires a free SerpApi key in SERPAPI_KEY (https://serpapi.com, free tier
+ * included). Without it this source fails with a clear message and ingestion
+ * simply logs it and moves on.
+ *
+ * Jobs keep their originating portal in the source name ("google-linkedin",
+ * "google-indeed", ...) so dedup keys never collide with the direct adapters
+ * and the dashboard shows which portal each posting came from.
+ */
+export const serpApiGoogleJobsSource: JobSource = {
+  id: "google-jobs",
+  label: "Google Jobs via SerpApi (LinkedIn/Indeed/Glassdoor)",
+  async fetchJobs(): Promise<NormalizedJob[]> {
+    const apiKey = process.env.SERPAPI_KEY;
+    if (!apiKey) {
+      throw new Error(
+        "SERPAPI_KEY is not set — add a free SerpApi key to .env to aggregate LinkedIn/Indeed/Glassdoor via Google Jobs",
+      );
+    }
+
+    const jobs: NormalizedJob[] = [];
+    const seen = new Set<string>();
+
+    for (const query of getSearchQueries()) {
+      const url =
+        "https://serpapi.com/search.json?engine=google_jobs" +
+        `&q=${encodeURIComponent(query)}&hl=en&api_key=${encodeURIComponent(apiKey)}`;
+
+      const response = await fetch(url, { next: { revalidate: 0 } });
+      if (!response.ok) throw new Error(`SerpApi responded HTTP ${response.status}`);
+
+      const payload = (await response.json()) as SerpApiResponse;
+      if (payload.error) throw new Error(`SerpApi error: ${payload.error}`);
+
+      for (const job of payload.jobs ?? []) {
+        if (!job.job_id || !job.title) continue;
+        const via = (job.via ?? "").toLowerCase();
+        const source = via.includes("linkedin")
+          ? "google-linkedin"
+          : via.includes("indeed")
+            ? "google-indeed"
+            : via.includes("glassdoor")
+              ? "google-glassdoor"
+              : "google-jobs";
+        const dedupKey = `${source}:${job.job_id}`;
+        if (seen.has(dedupKey)) continue;
+        seen.add(dedupKey);
+
+        const description = stripHtml(job.description);
+        const { salaryMin, salaryMax, currency } = parseSalary(job.detected_extensions?.salary ?? "");
+        const applyLink = job.share_link || job.link || job.apply_options?.[0]?.link;
+        if (!applyLink) continue;
+
+        const tags = [...new Set([...(job.extensions ?? []).map((t) => t.toLowerCase()), ...extractSkills(`${job.title} ${description}`)])];
+
+        jobs.push({
+          source,
+          externalId: job.job_id,
+          title: job.title,
+          company: job.company_name ?? "Unknown company",
+          location: job.location || undefined,
+          remote: /remote/i.test(job.location ?? "") || /remote/i.test(job.title),
+          description,
+          url: applyLink,
+          salaryMin,
+          salaryMax,
+          currency,
+          tags,
+          postedAt: undefined,
+        });
+      }
+    }
+
+    return jobs;
+  },
+};

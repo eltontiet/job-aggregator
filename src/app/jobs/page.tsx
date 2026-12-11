@@ -8,9 +8,21 @@ export const dynamic = "force-dynamic";
 export default async function JobsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; remote?: string; sort?: string }>;
+  searchParams: Promise<{ q?: string; location?: string; source?: string; remote?: string; sort?: string }>;
 }) {
-  const { q, remote, sort } = await searchParams;
+  const { q, location, source, remote, sort } = await searchParams;
+
+  const [locationRows, sourceRows] = await Promise.all([
+    prisma.job.findMany({
+      distinct: ["location"],
+      where: { location: { not: null } },
+      select: { location: true },
+      take: 500,
+    }),
+    prisma.job.groupBy({ by: ["source"] }),
+  ]);
+  const locations = [...new Set(locationRows.flatMap((r) => (r.location ? [r.location] : [])))].sort().slice(0, 60);
+  const sources = sourceRows.map((r) => r.source).sort();
 
   const jobs = await prisma.job.findMany({
     where: {
@@ -23,6 +35,8 @@ export default async function JobsPage({
             ],
           }
         : {}),
+      ...(location ? { location: { contains: location, mode: "insensitive" as const } } : {}),
+      ...(source ? { source } : {}),
       ...(remote === "on" ? { remote: true } : {}),
     },
     orderBy: { createdAt: "desc" },
@@ -58,6 +72,36 @@ export default async function JobsPage({
             placeholder="title, company, keyword…"
             className="mt-1 block w-64 rounded border border-stone-300 px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
           />
+        </label>
+        <label className="text-sm font-medium text-stone-700">
+          Location
+          <input
+            name="location"
+            defaultValue={location ?? ""}
+            placeholder="city, country, Remote…"
+            list="location-options"
+            className="mt-1 block w-52 rounded border border-stone-300 px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
+          />
+          <datalist id="location-options">
+            {locations.map((loc) => (
+              <option key={loc} value={loc} />
+            ))}
+          </datalist>
+        </label>
+        <label className="text-sm font-medium text-stone-700">
+          Source
+          <select
+            name="source"
+            defaultValue={source ?? ""}
+            className="mt-1 block rounded border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
+          >
+            <option value="">All sources</option>
+            {sources.map((s) => (
+              <option key={s} value={s}>
+                {s}
+              </option>
+            ))}
+          </select>
         </label>
         <label className="flex items-center gap-2 pb-2 text-sm text-stone-700">
           <input type="checkbox" name="remote" defaultChecked={remote === "on"} className="h-4 w-4" />

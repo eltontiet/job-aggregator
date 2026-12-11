@@ -77,6 +77,13 @@ src/
       types.ts         NormalizedJob, JobSource interface, stripHtml(), toDate()
       remoteok.ts      RemoteOK adapter (keyless: https://remoteok.com/api)
       arbeitnow.ts     Arbeitnow adapter (keyless job-board-api, ?remote=true)
+      linkedin.ts      LinkedIn jobs-guest search; descriptions from JobPosting JSON-LD
+      indeed.ts        Indeed direct HTML scraper (best-effort; usually 403 bot-wall)
+      glassdoor.ts     Glassdoor direct HTML scraper (best-effort; usually 403 bot-wall)
+      serpapi.ts       Google Jobs via SerpApi — aggregates LinkedIn/Indeed/Glassdoor;
+                       needs SERPAPI_KEY env, sources named google-linkedin etc.
+      html.ts          Shared portal helpers: headers, fetchHtml, clean/decode, salary,
+                       segmentBy, getSearchQueries() (JOB_SEARCH_KEYWORDS env)
       index.ts         SOURCES registry — register new adapters here
   app/
     page.tsx           Dashboard: counts, top matches, latest postings, Fetch button
@@ -116,6 +123,14 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
 - **Adding a source**: implement `JobSource` (`src/lib/sources/<name>.ts`),
   normalise into `NormalizedJob`, register it in `src/lib/sources/index.ts`.
   No API-route or ingest changes needed.
+- **Big-portal reality (verified 2026-12-11)**: LinkedIn's public jobs-guest
+  endpoint works from residential IPs (detail pages: parse the schema.org
+  `JobPosting` JSON-LD, fetch sequentially with pauses — parallel bursts and
+  Node TLS fingerprints get HTTP 429). Indeed and Glassdoor bot-wall almost
+  everything (403 even on their homepages, from residential *and* datacenter
+  IPs), so their direct adapters exist but usually fail gracefully with a
+  logged `IngestionRun`. The reliable VPS route to all three portals is
+  `serpapi.ts` (Google Jobs; free `SERPAPI_KEY`, aggregate cost per query).
 - **Skill detection** (`src/lib/skills.ts`): word-boundary regex over a curated
   vocabulary. **Extend `SKILLS` when matching quality matters** — it drives both
   resume skills and description-skill detection. (Server-side only: uses regex
@@ -153,6 +168,10 @@ Gotchas learned the hard way:
 - **Docker Desktop on the Windows dev machine may not be running.** If
   `docker ps` fails to connect to the pipe, start
   `C:\Program Files\Docker\Docker\Docker Desktop.exe` and wait for the engine.
+- **App restart-looping with `exec ./docker-entrypoint.sh: no such file or
+  directory`** = CRLF line endings crept into the working copy of
+  `docker-entrypoint.sh` (Windows tools can rewrite it despite
+  `.gitattributes` pinning LF). Normalise to LF and rebuild.
 - **PowerShell mangles inline JSON** for `curl -d`. Test APIs with
   `Invoke-RestMethod -Body ($obj | ConvertTo-Json)` instead, or pipe a
   payload file. Same for SQL: write a `.sql` file (in the temp dir, not the
@@ -219,6 +238,11 @@ Gotchas learned the hard way:
 
 - **Pushed to GitHub**: public repo `eltontiet/job-aggregator`, `main` tracking
   `origin/main`; `.env` verified untracked before pushing.
+- **Portal sources (2026-12-11)**: LinkedIn adapter verified live (20 jobs in
+  local DB, majority with JSON-LD descriptions); Indeed/Glassdoor direct
+  adapters verified to 403-fail gracefully; SerpApi Google Jobs adapter coded
+  but untested without a key. Jobs page + `/api/jobs` support `location=`
+  (and `source=`) filters, verified live (e.g. `location=Berlin`).
 - Scaffold **complete and verified**: production Docker build passes; health
   endpoint, all five pages, seed, live ingestion (100 RemoteOK + 300 Arbeitnow
   jobs at verification time, dedup confirmed on re-fetch), resume skill
@@ -236,7 +260,10 @@ Gotchas learned the hard way:
    (today: paste plain text only).
 3. **LLM tailoring**: per-job resume advice (bullet rewrites, keywords) via an
    LLM API; extend `MatchReport`, don't replace its shape. Needs user's API key/config.
-4. **More sources**: Adzuna, USAJobs, employer Greenhouse/Lever boards (some need API keys — ask user).
+4. **More sources**: LinkedIn/Indeed/Glassdoor adapters added (direct scrapers
+   usually bot-blocked; SerpApi Google Jobs is the reliable route — needs the
+   user's free `SERPAPI_KEY`). Still possible: Adzuna, USAJobs, employer
+   Greenhouse/Lever boards (some need API keys — ask user).
 5. **In-app scheduling + alerts** ("N new jobs ≥80% match"), and email/webhook notifications if wanted.
 6. **Smarter recommendations**: embeddings/`pgvector`, salary/location filters, saved searches (`SearchProfile` exists).
 7. **Prisma migrations**: replace entrypoint `db push` with `migrate deploy` once schema settles.
@@ -247,6 +274,16 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-11 — LinkedIn/Indeed/Glassdoor sources + location filter, at user's
+  request.** → Added direct adapters for LinkedIn (working from residential IP;
+  JSON-LD description enrichment, sequential pacing against 429s), Indeed and
+  Glassdoor (best-effort parsers; verified 403 bot-walled from this network, so
+  they fail gracefully with logged runs), plus a SerpApi Google Jobs adapter
+  aggregating all three portals reliably from a VPS once `SERPAPI_KEY` is set
+  (sources `google-linkedin`/`google-indeed`/`google-glassdoor`). Search terms
+  shared via `JOB_SEARCH_KEYWORDS` env. Added location filter (text input with
+  datalist of known locations) and a source filter to the Jobs page and
+  `/api/jobs`. Also hit and documented a CRLF `docker-entrypoint.sh` failure.
 - **2026-12-11 — Added to GitHub at user's request.** User chose public visibility,
   repo name `job-aggregator`, and installing GitHub CLI with a one-time browser
   login. → Installed `gh` 2.106.1 via winget, user authenticated as `eltontiet`,

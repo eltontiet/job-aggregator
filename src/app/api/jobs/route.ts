@@ -4,11 +4,12 @@ import { scoreJobAgainstResume } from "@/lib/matching";
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/jobs?q=&remote=true&source=&limit=50
+/** GET /api/jobs?q=&location=&remote=true&source=&limit=50
  *  Each job includes a match report against your latest resume, if one exists. */
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const q = searchParams.get("q")?.trim();
+  const location = searchParams.get("location")?.trim();
   const remote = searchParams.get("remote") === "true";
   const source = searchParams.get("source")?.trim();
   const limit = Math.min(Number(searchParams.get("limit") ?? 50) || 50, 200);
@@ -24,6 +25,7 @@ export async function GET(request: Request) {
             ],
           }
         : {}),
+      ...(location ? { location: { contains: location, mode: "insensitive" as const } } : {}),
       ...(remote ? { remote: true } : {}),
       ...(source ? { source } : {}),
     },
