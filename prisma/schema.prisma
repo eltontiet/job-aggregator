@@ -1,0 +1,89 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+/// A job posting aggregated from an external source
+/// (RemoteOK, Arbeitnow, a company ATS feed, manual entry, ...).
+model Job {
+  id          String    @id @default(cuid())
+  source      String // e.g. "remoteok", "arbeitnow", "seed"
+  externalId  String // the source's own id/slug for this posting
+  title       String
+  company     String
+  location    String?
+  remote      Boolean   @default(false)
+  type        String? // e.g. "full-time", "contract"
+  description String    @default("")
+  url         String
+  salaryMin   Int?
+  salaryMax   Int?
+  currency    String?
+  tags        String[]  @default([]) // skills/keywords supplied by the source
+  postedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  applications Application[]
+
+  @@unique([source, externalId])
+  @@index([createdAt(sort: Desc)])
+}
+
+/// A version of your resume. `rawText` holds the extracted plain text;
+/// `skills` is the list detected from it (see src/lib/skills.ts).
+model Resume {
+  id        String   @id @default(cuid())
+  name      String   @default("My Resume")
+  rawText   String
+  skills    String[] @default([])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  applications Application[]
+}
+
+/// Your tracking entry for a job: saved -> applied -> interviewing -> ...
+model Application {
+  id           String   @id @default(cuid())
+  jobId        String
+  resumeId     String?
+  status       String   @default("saved") // saved | applied | interviewing | offer | rejected
+  notes        String?
+  matchScore   Int? // 0-100 score captured when saved (see src/lib/matching.ts)
+  matchReport  Json? // { matchedSkills, missingSkills, summary }
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  job    Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  resume Resume? @relation(fields: [resumeId], references: [id], onDelete: SetNull)
+
+  @@index([status])
+}
+
+/// A log of each ingestion run, so the dashboard can show freshness
+/// and failures are debuggable.
+model IngestionRun {
+  id        String   @id @default(cuid())
+  source    String
+  fetched   Int      @default(0)
+  created   Int      @default(0)
+  ok        Boolean  @default(true)
+  message   String?
+  createdAt DateTime @default(now())
+}
+
+/// Saved search preferences, used to rank / filter recommendations.
+model SearchProfile {
+  id        String   @id @default(cuid())
+  name      String   @default("Default")
+  keywords  String[] @default([])
+  locations String[] @default([])
+  remoteOnly Boolean @default(false)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}

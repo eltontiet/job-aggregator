@@ -1,0 +1,126 @@
+# Job Aggregator
+
+A personal job-search web app: it aggregates postings from multiple sources,
+scores them against your resume, explains **which skills you're missing**, and
+tracks your applications through a pipeline (saved → applied → interviewing → offer).
+
+## Stack
+
+| Layer | Choice | Why |
+| --- | --- | --- |
+| Framework | **Next.js 15 + React 19 + TypeScript** | One full-stack app: pages + API routes, no separate backend to deploy |
+| Styling | **Tailwind CSS v4** | Fast, utility-first, no CSS build config to babysit |
+| Database | **PostgreSQL 16 + Prisma 6** | Relational model fits jobs/resumes/applications; full-text search and `pgvector` are available later without changing DB |
+| Deployment | **Docker Compose** | `app` + `db` on any VPS with 2 commands; the DB is never exposed to the internet |
+
+This is a *single-user* tool by design (it holds your resume). It has **no login
+yet** — see "Before exposing it publicly" below before putting it on a domain.
+
+## Quick start (Docker — recommended everywhere, incl. laptop)
+
+```bash
+cp .env.example .env          # then edit POSTGRES_PASSWORD
+docker compose up --build     # builds app, starts Postgres, applies schema
+```
+
+Open http://localhost:3000, then:
+
+1. Click **Fetch latest jobs** (pulls RemoteOK + Arbeitnow, no API keys needed), or seed samples:
+   `docker compose run --rm app node prisma/seed.mjs`
+2. Go to **Resume**, paste your resume text, save.
+3. **Jobs** now show match %; open one to see matched vs missing skills, and save it to track.
+
+## Deploying on your VPS
+
+```bash
+git clone <your-repo> job-aggregator && cd job-aggregator   # or copy this folder over
+cp .env.example .env && nano .env                            # strong POSTGRES_PASSWORD
+docker compose up -d --build
+docker compose logs -f app                                   # check it booted
+curl localhost:3000/api/health                               # {"ok":true,"db":"up",...}
+```
+
+Notes:
+
+- **Updates:** `git pull && docker compose up -d --build`. The entrypoint runs
+  `prisma db push` on start, so schema changes apply automatically (fine pre-1.0;
+  switch to `prisma migrate deploy` once the schema settles).
+- **Backups:** the DB lives in the `pgdata` Docker volume. Back it up with e.g.
+  `docker compose exec db pg_dump -U jobagg jobagg > backup.sql`.
+- **HTTPS / domain:** put Caddy or Nginx in front of port 3000. Minimal Caddyfile:
+  ```
+  jobs.example.com {
+      reverse_proxy localhost:3000
+  }
+  ```
+  (Caddy fetches a Let's Encrypt cert automatically.)
+- **Scheduled fetching:** there's no login yet, so schedule ingestion *on the VPS itself*:
+  ```cron
+  0 8 * * *  curl -s -X POST localhost:3000/api/ingest >/dev/null
+  ```
+  (adjust the port if you changed `APP_PORT`).
+
+> ⚠️ **Before exposing it publicly:** add authentication first (the app holds your
+> resume and has no login), and/or bind the app port to localhost behind your
+> reverse proxy. "Add login" is item #1 on the roadmap below — just prompt for it.
+
+## Local development without Docker (optional)
+
+Requires **Node ≥ 20** (`.nvmrc` pins 22) and a reachable Postgres.
+Your current machine's Node 16 is too old for Next 15 — either use Docker above,
+or install Node 22 LTS.
+
+```bash
+npm install
+cp .env.example .env        # set DATABASE_URL to your Postgres (host: localhost)
+npx prisma db push
+npm run db:seed             # optional sample data
+npm run dev                 # http://localhost:3000
+```
+
+## Project map
+
+```
+prisma/schema.prisma          Job, Resume, Application, IngestionRun, SearchProfile
+prisma/seed.mjs               sample jobs + sample resume for an instant demo
+src/lib/db.ts                 Prisma singleton
+src/lib/sources/              ingestion adapters (NormalizedJob) — add new boards here
+  remoteok.ts, arbeitnow.ts   working keyless sources
+src/lib/ingest.ts             fetch → upsert (dedup on source+externalId) → log run
+src/lib/skills.ts             skill vocabulary + extractSkills()
+src/lib/matching.ts           rule-based match scoring → MatchReport
+src/app/api/                  health, jobs, ingest, resumes, applications
+src/app/                      Dashboard, Jobs (+detail with gap analysis),
+                              Resume, Applications pipeline board
+Dockerfile / docker-compose.yml / docker-entrypoint.sh
+```
+
+## How matching works today (v1)
+
+`scoreJobAgainstResume()` is deliberately simple and explainable: 60% from the
+job's tags found in your resume, 40% from known skills mentioned in the posting
+text. It returns `matchedSkills`, `missingSkills` and a plain-English summary,
+shown on each job page as concrete resume advice ("Missing: kubernetes, terraform").
+
+## Roadmap — good next prompts
+
+1. **Authentication** (e.g. single-user password / Auth.js) before public exposure.
+2. **Resume upload**: accept PDF/DOCX and extract text server-side.
+3. **LLM tailoring**: per-job suggestions (bullet rewrites, keywords to add) via an
+   LLM API — the `MatchReport` shape is designed to be extended, not replaced.
+4. **More sources**: Adzuna, USAJobs, or a company's Greenhouse/Lever public board
+   (implement `JobSource` in `src/lib/sources/`, register in `index.ts`).
+5. **Scheduled ingestion inside the app** + alerts ("3 new jobs ≥80% match").
+6. **Smarter recommendations**: embedding-based matching (`pgvector`), salary/location filters,
+   saved searches (the `SearchProfile` model is already there).
+7. **Prisma migrations** once the schema stabilises, replacing `db push` in the entrypoint.
+
+## API summary
+
+| Endpoint | Description |
+| --- | --- |
+| `GET /api/health` | liveness + DB check |
+| `GET /api/jobs?q=&remote=true&sort=` | jobs with match vs latest resume |
+| `POST /api/ingest` `{source?}` | fetch & upsert from all/one source |
+| `POST /api/resumes` `{name?, rawText}` | save resume, auto-detect skills |
+| `POST /api/applications` `{jobId}` / `PATCH /api/applications/:id` `{status}` | track & move applications |

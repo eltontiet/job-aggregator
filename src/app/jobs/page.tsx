@@ -1,0 +1,95 @@
+import { prisma } from "@/lib/db";
+import { scoreJobAgainstResume } from "@/lib/matching";
+import { JobCard } from "@/components/JobCard";
+import { IngestButton } from "@/components/IngestButton";
+
+export const dynamic = "force-dynamic";
+
+export default async function JobsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string; remote?: string; sort?: string }>;
+}) {
+  const { q, remote, sort } = await searchParams;
+
+  const jobs = await prisma.job.findMany({
+    where: {
+      ...(q
+        ? {
+            OR: [
+              { title: { contains: q, mode: "insensitive" as const } },
+              { company: { contains: q, mode: "insensitive" as const } },
+              { description: { contains: q, mode: "insensitive" as const } },
+            ],
+          }
+        : {}),
+      ...(remote === "on" ? { remote: true } : {}),
+    },
+    orderBy: { createdAt: "desc" },
+    take: 200,
+  });
+
+  const latestResume = await prisma.resume.findFirst({ orderBy: { createdAt: "desc" } });
+
+  const scored = jobs.map((job) => ({ job, match: scoreJobAgainstResume(job, latestResume) }));
+  if (sort === "match") {
+    scored.sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1));
+  }
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight">Jobs</h1>
+          <p className="mt-1 text-sm text-stone-600">
+            {jobs.length} result{jobs.length === 1 ? "" : "s"}
+            {latestResume ? ` · scored against “${latestResume.name}”` : " · add a resume to see match scores"}
+          </p>
+        </div>
+        <IngestButton />
+      </div>
+
+      <form method="get" className="flex flex-wrap items-end gap-3 rounded-lg bg-white p-4 shadow-sm ring-1 ring-stone-200">
+        <label className="text-sm font-medium text-stone-700">
+          Search
+          <input
+            name="q"
+            defaultValue={q ?? ""}
+            placeholder="title, company, keyword…"
+            className="mt-1 block w-64 rounded border border-stone-300 px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
+          />
+        </label>
+        <label className="flex items-center gap-2 pb-2 text-sm text-stone-700">
+          <input type="checkbox" name="remote" defaultChecked={remote === "on"} className="h-4 w-4" />
+          Remote only
+        </label>
+        <label className="text-sm font-medium text-stone-700">
+          Sort
+          <select
+            name="sort"
+            defaultValue={sort ?? "newest"}
+            className="mt-1 block rounded border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
+          >
+            <option value="newest">Newest first</option>
+            <option value="match">Best match</option>
+          </select>
+        </label>
+        <button type="submit" className="rounded bg-stone-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-stone-700">
+          Apply filters
+        </button>
+      </form>
+
+      {scored.length === 0 ? (
+        <div className="rounded-lg bg-white p-6 text-sm text-stone-600 shadow-sm ring-1 ring-stone-200">
+          No jobs match. Try clearing the filters, or fetch the latest postings.
+        </div>
+      ) : (
+        <div className="grid gap-3 md:grid-cols-2">
+          {scored.map(({ job, match }) => (
+            <JobCard key={job.id} job={job} matchScore={match?.score} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
