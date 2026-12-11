@@ -34,14 +34,15 @@ function extractDescription(page: string): string {
 export const linkedinSource: JobSource = {
   id: "linkedin",
   label: "LinkedIn",
-  async fetchJobs(): Promise<NormalizedJob[]> {
+  async fetchJobs(location?: string): Promise<NormalizedJob[]> {
     const jobs: NormalizedJob[] = [];
     const seen = new Set<string>();
 
     for (const query of getSearchQueries()) {
       const searchUrl =
         "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search" +
-        `?keywords=${encodeURIComponent(query)}&start=0`;
+        `?keywords=${encodeURIComponent(query)}&start=0` +
+        (location ? `&location=${encodeURIComponent(location)}` : "");
       const html = await fetchHtml(searchUrl, "LinkedIn");
 
       // One segment per result card, starting at each card's full-link anchor.

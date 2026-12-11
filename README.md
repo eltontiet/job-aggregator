@@ -25,7 +25,7 @@ docker compose up --build     # builds app, starts Postgres, applies schema
 
 Open http://localhost:3000, then:
 
-1. Click **Fetch latest jobs** (pulls RemoteOK + Arbeitnow, no API keys needed), or seed samples:
+1. Optionally set your location on the dashboard (**Detect my location** via browser, IP suggestion, or manual entry) so portal fetches bias near you. Then click **Fetch latest jobs** (RemoteOK, Arbeitnow, LinkedIn, and — with `SERPAPI_KEY` set — Google Jobs aggregating LinkedIn/Indeed/Glassdoor), or seed samples:
    `docker compose run --rm app node prisma/seed.mjs`
 2. Go to **Resume**, upload your resume as a PDF/TXT (text is extracted server-side) or paste its text, save.
 3. **Jobs** now show match %; open one to see matched vs missing skills, and save it to track.
@@ -129,6 +129,8 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 | --- | --- |
 | `GET /api/health` | liveness + DB check |
 | `GET /api/jobs?q=&location=&source=&remote=true&limit=` | jobs with match vs latest resume (Jobs page has location/source filter inputs) |
-| `POST /api/ingest` `{source?}` | fetch & upsert from all/one source |
+| `POST /api/ingest` `{source?, location?}` | fetch & upsert from all/one source, optionally biased to a location (falls back to the saved location) |
+| `GET/POST/DELETE /api/location` | get/set/clear your saved location label |
+| `GET /api/location/ip` | approximate location suggestion from the request IP (confirm in UI before use) |
 | `POST /api/resumes` `{name?, rawText}` or multipart `{file, name?}` | save resume (pasted text, or PDF/TXT upload with text extraction), auto-detect skills |
 | `POST /api/applications` `{jobId}` / `PATCH /api/applications/:id` `{status}` | track & move applications |

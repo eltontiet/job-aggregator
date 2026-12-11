@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { scoreJobAgainstResume } from "@/lib/matching";
 import { JobCard } from "@/components/JobCard";
 import { IngestButton } from "@/components/IngestButton";
+import { LocationCard } from "@/components/LocationCard";
 
 export const dynamic = "force-dynamic";
 
@@ -40,6 +41,8 @@ export default async function DashboardPage() {
         </div>
         <IngestButton />
       </div>
+
+      <LocationCard />
 
       {!latestResume && (
         <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200">

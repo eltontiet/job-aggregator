@@ -40,7 +40,7 @@ interface SerpApiResponse {
 export const serpApiGoogleJobsSource: JobSource = {
   id: "google-jobs",
   label: "Google Jobs via SerpApi (LinkedIn/Indeed/Glassdoor)",
-  async fetchJobs(): Promise<NormalizedJob[]> {
+  async fetchJobs(location?: string): Promise<NormalizedJob[]> {
     const apiKey = process.env.SERPAPI_KEY;
     if (!apiKey) {
       throw new Error(
@@ -51,15 +51,26 @@ export const serpApiGoogleJobsSource: JobSource = {
     const jobs: NormalizedJob[] = [];
     const seen = new Set<string>();
 
-    for (const query of getSearchQueries()) {
+    const search = async (q: string, loc?: string): Promise<SerpApiResponse> => {
       const url =
         "https://serpapi.com/search.json?engine=google_jobs" +
-        `&q=${encodeURIComponent(query)}&hl=en&api_key=${encodeURIComponent(apiKey)}`;
-
+        `&q=${encodeURIComponent(q)}&hl=en&api_key=${encodeURIComponent(apiKey)}` +
+        (loc ? `&location=${encodeURIComponent(loc)}` : "");
       const response = await fetch(url, { next: { revalidate: 0 } });
       if (!response.ok) throw new Error(`SerpApi responded HTTP ${response.status}`);
+      return (await response.json()) as SerpApiResponse;
+    };
 
-      const payload = (await response.json()) as SerpApiResponse;
+    for (const query of getSearchQueries()) {
+      let payload = await search(query, location);
+      // Google Jobs location search is effectively US-centric: non-US places
+      // (verified: Berlin in several formats, 2026-12-11) return a
+      // "hasn't returned any results" error instead of jobs. Degrade to a
+      // global search for that query rather than failing the whole source;
+      // the Jobs page location filter still narrows results afterwards.
+      if (payload.error?.includes("hasn't returned any results") && location) {
+        payload = await search(query, undefined);
+      }
       if (payload.error) throw new Error(`SerpApi error: ${payload.error}`);
 
       for (const job of payload.jobs_results ?? payload.jobs ?? []) {

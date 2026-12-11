@@ -93,13 +93,15 @@ src/
     applications/page.tsx  Pipeline board grouped by status
     api/health/route.ts          GET liveness + DB check
     api/jobs/route.ts            GET jobs (+ match vs latest resume)
-    api/ingest/route.ts          POST {source?} ingest one/all sources (maxDuration 300)
+    api/ingest/route.ts          POST {source?, location?} ingest one/all sources (maxDuration 300)
+    api/location/route.ts        GET/POST/DELETE the saved location label (default SearchProfile)
+    api/location/ip/route.ts     GET IP-based location suggestion (ipapi.co; private IPs → located:false)
     api/resumes/route.ts         GET list / POST JSON {name?, rawText} or multipart PDF/TXT upload (unpdf extraction, 10 MB cap; auto skill detection)
     api/applications/route.ts    GET list / POST {jobId,...} (one per job; scores on save)
     api/applications/[id]/route.ts PATCH {status?, notes?}
   components/
     JobCard.tsx, MatchBadge.tsx        (server-renderable)
-    IngestButton.tsx, SaveJobButton.tsx, ResumeForm.tsx, ResumeUploadForm.tsx, StatusSelect.tsx  ("use client")
+    IngestButton.tsx, SaveJobButton.tsx, ResumeForm.tsx, ResumeUploadForm.tsx, StatusSelect.tsx, LocationCard.tsx  ("use client")
 Dockerfile / docker-compose.yml / docker-entrypoint.sh
 .env.example (copy to .env) / README.md (human docs)
 ```
@@ -131,6 +133,10 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
   IPs), so their direct adapters exist but usually fail gracefully with a
   logged `IngestionRun`. The reliable VPS route to all three portals is
   `serpapi.ts` (Google Jobs; free `SERPAPI_KEY`, aggregate cost per query).
+  Google Jobs location search is US-centric — non-US locations (Berlin,
+  tested in several formats) return a "hasn't returned any results" error, so
+  the adapter falls back to a global search per query on that error.
+  LinkedIn's guest `location` param without a geoId is likewise best-effort.
   SerpApi returns results under `jobs_results` (not `jobs` — adapter accepts
   both) and each job's direct posting link is in `apply_options[0].link`
   (preferred over the Google `share_link`). Compose must pass `SERPAPI_KEY`
@@ -256,6 +262,18 @@ Gotchas learned the hard way:
 - **PDF resume upload (2026-12-11)**: `POST /api/resumes` accepts multipart
   PDF/TXT (unpdf extraction verified live: generated test PDF → 15 skills;
   TXT upload and unsupported-type 400 also verified; test resumes cleaned up).
+- **Location-aware fetching (2026-12-11)**: dashboard `LocationCard` sets the
+  location via browser geolocation + BigDataCloud reverse-geocode (response
+  shape verified live: Berlin coords → "Berlin, Germany"), manual entry, or a
+  confirmed IP suggestion (`/api/location/ip` verified: private IP →
+  located:false; X-Forwarded-For 8.8.8.8 → Mountain View). Label persists in
+  localStorage + DB (`/api/location`); `runIngestion` uses explicit param →
+  saved profile → none, and passes it to LinkedIn/Indeed/Glassdoor/SerpApi.
+  SerpApi location search is US-centric (Berlin → no-results error), so that
+  adapter falls back to global per query (verified: 20 fetched with Berlin
+  saved). LinkedIn location-param run hit HTTP 429 — bias unverified live.
+  Browser geolocation permission flow itself is untested (needs a real
+  browser); test saved location was deleted after verification.
 - Scaffold **complete and verified**: production Docker build passes; health
   endpoint, all five pages, seed, live ingestion (100 RemoteOK + 300 Arbeitnow
   jobs at verification time, dedup confirmed on re-fetch), resume skill
@@ -287,6 +305,20 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-11 — Location detection + location-based fetching, at user's
+  request.** User asked to fetch based on location and obtain the user's
+  location via IP or location services. → Added `LocationCard` (dashboard):
+  browser geolocation with keyless BigDataCloud reverse-geocoding, manual
+  entry, and IP-suggestion confirmation; label saved to localStorage and the
+  DB via `/api/location`. Threaded an optional `location` through
+  `JobSource.fetchJobs()` into LinkedIn/Indeed/Glassdoor/SerpApi searches and
+  `/api/ingest`; `runIngestion` falls back to the saved profile location.
+  SerpApi's Google Jobs location search proved US-centric (Berlin returns
+  no-results in all tested formats), so that adapter retries globally per
+  query on that error. Verified: IP endpoint (private + XFF cases), BDC
+  shape, saved-location CRUD, SerpApi fallback ingest (20 jobs), dashboard UI.
+  LinkedIn's Berlin run was 429 rate-limited (bias unverified); real-browser
+  geolocation permission flow remains untested here.
 - **2026-12-11 — PDF resume upload added at user's request.** → `unpdf`
   added; `/api/resumes` now also accepts multipart PDF/TXT uploads (10 MB cap,
   clear errors for unsupported/empty/scanned-no-text files), extracting text

@@ -15,12 +15,12 @@ import type { JobSource, NormalizedJob } from "./types";
 export const indeedSource: JobSource = {
   id: "indeed",
   label: "Indeed",
-  async fetchJobs(): Promise<NormalizedJob[]> {
+  async fetchJobs(location?: string): Promise<NormalizedJob[]> {
     const jobs: NormalizedJob[] = [];
     const seen = new Set<string>();
 
     for (const query of getSearchQueries()) {
-      const url = `https://www.indeed.com/jobs?q=${encodeURIComponent(query)}&l=Remote&sort=date`;
+      const url = `https://www.indeed.com/jobs?q=${encodeURIComponent(query)}&l=${encodeURIComponent(location ?? "Remote")}&sort=date`;
       const html = await fetchHtml(url, "Indeed");
 
       for (const segment of segmentBy(html, /data-jk="/g)) {

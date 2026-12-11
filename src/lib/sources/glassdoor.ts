@@ -15,14 +15,15 @@ import type { JobSource, NormalizedJob } from "./types";
 export const glassdoorSource: JobSource = {
   id: "glassdoor",
   label: "Glassdoor",
-  async fetchJobs(): Promise<NormalizedJob[]> {
+  async fetchJobs(location?: string): Promise<NormalizedJob[]> {
     const jobs: NormalizedJob[] = [];
     const seen = new Set<string>();
 
     for (const query of getSearchQueries()) {
       const url =
         "https://www.glassdoor.com/Job/jobs.htm?suggestCount=0&suggestChosen=false" +
-        `&clickSource=searchBtn&typedKeyword=${encodeURIComponent(query)}`;
+        `&clickSource=searchBtn&typedKeyword=${encodeURIComponent(query)}` +
+        (location ? `&locKeyword=${encodeURIComponent(location)}` : "");
       const html = await fetchHtml(url, "Glassdoor");
 
       for (const segment of segmentBy(html, /href="\/job-listing\//g)) {

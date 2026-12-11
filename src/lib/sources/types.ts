@@ -19,7 +19,12 @@ export interface NormalizedJob {
 export interface JobSource {
   id: string;
   label: string;
-  fetchJobs(): Promise<NormalizedJob[]>;
+  /**
+   * Fetch postings, optionally biased to the user's location label
+   * (e.g. "Berlin, Germany"). Portal/aggregator sources pass it to their
+   * search APIs; global boards (RemoteOK/Arbeitnow) may ignore it.
+   */
+  fetchJobs(location?: string): Promise<NormalizedJob[]>;
 }
 
 /** Strip HTML tags from a source-supplied description. */

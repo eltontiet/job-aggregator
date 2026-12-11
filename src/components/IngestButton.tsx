@@ -11,8 +11,22 @@ export function IngestButton() {
   async function ingest() {
     setBusy(true);
     setMessage(null);
+    // Bias portal searches to the saved location, if the user set one
+    // (see LocationCard). Falls back to the server-saved location otherwise.
+    let location: string | undefined;
     try {
-      const response = await fetch("/api/ingest", { method: "POST" });
+      const raw = localStorage.getItem("userLocation");
+      if (raw) location = (JSON.parse(raw) as { label?: string }).label;
+    } catch {
+      // Ignore corrupt storage; server fallback applies.
+    }
+
+    try {
+      const response = await fetch("/api/ingest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(location ? { location } : {}),
+      });
       const data = (await response.json()) as {
         ok: boolean;
         results: { source: string; fetched: number; created: number; ok: boolean; message?: string }[];
@@ -20,7 +34,7 @@ export function IngestButton() {
       const summary = data.results
         .map((r) => (r.ok ? `${r.source}: ${r.fetched} fetched, ${r.created} new` : `${r.source}: failed (${r.message ?? "unknown error"})`))
         .join(" · ");
-      setMessage(summary);
+      setMessage((location ? `Searching near ${location} · ` : "") + summary);
       router.refresh();
     } catch (error) {
       setMessage(`Ingestion failed: ${error instanceof Error ? error.message : String(error)}`);
