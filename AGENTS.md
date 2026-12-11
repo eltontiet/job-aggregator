@@ -1,0 +1,253 @@
+# AGENTS.md — Job Aggregator
+
+> **Instructions for any AI agent working in this repo. Read this file first,
+> before exploring or changing code.**
+
+## Standing instruction: keep this file current (user, 2026-12-11)
+
+The user will give new instructions, preferences, and decisions in future
+sessions. **Whenever that happens, update this file in the same session** —
+don't wait to be asked again:
+
+1. Reflect the new instruction/preference in the relevant section below
+   (edit the existing text; don't just append a contradictory note).
+2. Append a dated entry to the [Instruction & decision log](#instruction--decision-log)
+   at the bottom: what the user asked for, and what you changed as a result.
+3. If a new instruction conflicts with something here, the user's latest
+   instruction wins — resolve the conflict and update the file accordingly.
+4. Keep this file accurate and lean: prune stale facts, fix anything the
+   codebase has outgrown. `README.md` is the human-facing doc; this file is
+   the agent-facing source of truth for context and working conventions.
+
+---
+
+## 1. What this project is
+
+A **personal, single-user job-search web app** for the user (the only user —
+this is not a multi-tenant SaaS):
+
+- **Aggregates job postings** from multiple external sources into one database.
+- **Scores each posting against the user's resume** and recommends what to
+  apply to.
+- **Explains gaps**: which skills a posting asks for that the resume doesn't
+  evidence, i.e. concrete advice on what to add/change in the resume.
+- **Tracks applications** through a pipeline: `saved → applied →
+  interviewing → offer / rejected`.
+
+The user interacts by prompting an agent session-by-session to extend it.
+The app will be **deployed on the user's own VPS** (Linux, Docker).
+
+## 2. Stack and key decisions
+
+| Layer | Choice | Notes |
+| --- | --- | --- |
+| Framework | Next.js 15 + React 19 + TypeScript (strict) | Single full-stack app: pages + `.route.ts` API routes. No separate backend service. |
+| Styling | Tailwind CSS v4 (`@tailwindcss/postcss`) | `src/app/globals.css` is just `@import "tailwindcss";` |
+| Database | PostgreSQL 16 + Prisma 6 | Chosen over SQLite so full-text search / `pgvector` are available later without changing DB. |
+| Deployment | Docker Compose (`app` + `db`) | Primary way to run, locally and on the VPS. DB port is **not** published to the host. |
+| Matching (v1) | Rule-based keyword scoring | Deliberately simple/explainable; designed to be swapped/augmented by LLM or embeddings later without changing the `MatchReport` shape. |
+
+Decisions made at scaffold time (2026-12-11) and their rationale:
+
+- **Next.js was picked over e.g. SvelteKit/FastAPI+SPA** because the user
+  delegated framework choice and a monolith minimises VPS moving parts.
+- **Docker-first development**: the user's Windows dev machine has **Node 16**,
+  which cannot run Next 15 (needs ≥ 20). Everything is therefore built/run via
+  Docker (`node:22-alpine` images); `.nvmrc` pins Node 22 if they install it.
+  Don't tell the user to `npm run dev` locally unless Node ≥ 20 is confirmed.
+- **Schema applied with `prisma db push` in `docker-entrypoint.sh`** on every
+  start — pragmatic pre-1.0; switch to `prisma migrate deploy` + committed
+  migrations once the schema stabilises (roadmap item).
+- **No auth yet** (see §7 security posture). Single-user tool; latest resume
+  is always "the" resume for scoring.
+
+## 3. Repository map
+
+```
+prisma/
+  schema.prisma        Models: Job, Resume, Application, IngestionRun, SearchProfile
+  seed.mjs             4 sample jobs (source="seed") + labelled sample resume
+src/
+  lib/
+    db.ts              PrismaClient singleton
+    skills.ts          Curated skill vocabulary (SKILLS) + extractSkills(text)
+    matching.ts        scoreJobAgainstResume() -> MatchReport | null
+    ingest.ts          runIngestion(sourceId?) -> upsert all fetched jobs, log IngestionRun
+    sources/
+      types.ts         NormalizedJob, JobSource interface, stripHtml(), toDate()
+      remoteok.ts      RemoteOK adapter (keyless: https://remoteok.com/api)
+      arbeitnow.ts     Arbeitnow adapter (keyless job-board-api, ?remote=true)
+      index.ts         SOURCES registry — register new adapters here
+  app/
+    page.tsx           Dashboard: counts, top matches, latest postings, Fetch button
+    jobs/page.tsx      Job list: search q, remote-only, sort newest|match
+    jobs/[id]/page.tsx Job detail + gap analysis + Save & track
+    resume/page.tsx    Resume form + saved resumes + best matches
+    applications/page.tsx  Pipeline board grouped by status
+    api/health/route.ts          GET liveness + DB check
+    api/jobs/route.ts            GET jobs (+ match vs latest resume)
+    api/ingest/route.ts          POST {source?} ingest one/all sources (maxDuration 300)
+    api/resumes/route.ts         GET list / POST {name?, rawText} (auto skill detection)
+    api/applications/route.ts    GET list / POST {jobId,...} (one per job; scores on save)
+    api/applications/[id]/route.ts PATCH {status?, notes?}
+  components/
+    JobCard.tsx, MatchBadge.tsx        (server-renderable)
+    IngestButton.tsx, SaveJobButton.tsx, ResumeForm.tsx, StatusSelect.tsx  ("use client")
+Dockerfile / docker-compose.yml / docker-entrypoint.sh
+.env.example (copy to .env) / README.md (human docs)
+```
+
+### Data model essentials (`prisma/schema.prisma`)
+
+- `Job`: `source` + `externalId` are a compound unique key — this is the
+  dedup mechanism for ingestion. `tags String[]` = skills from the source.
+- `Resume`: `rawText` + `skills[]` (detected at save time via `extractSkills`).
+- `Application`: one per job; stores `matchScore` and `matchReport` (Json)
+  captured at save time; `status` is a plain string, validated in the PATCH route.
+- `IngestionRun`: audit log of every fetch (source, fetched/created, ok, message).
+- `SearchProfile`: reserved for future saved-search/recommendation features; unused by UI so far.
+
+## 4. How the core pieces work
+
+- **Ingestion** (`src/lib/ingest.ts`): for each registered `JobSource`, call
+  `fetchJobs()` → `NormalizedJob[]`, upsert on `(source, externalId)` counting
+  created vs updated, and always write an `IngestionRun` (including failures).
+  A source failing must not break ingestion of the others.
+- **Adding a source**: implement `JobSource` (`src/lib/sources/<name>.ts`),
+  normalise into `NormalizedJob`, register it in `src/lib/sources/index.ts`.
+  No API-route or ingest changes needed.
+- **Skill detection** (`src/lib/skills.ts`): word-boundary regex over a curated
+  vocabulary. **Extend `SKILLS` when matching quality matters** — it drives both
+  resume skills and description-skill detection. (Server-side only: uses regex
+  lookbehind.)
+- **Matching v1** (`src/lib/matching.ts`): score = 60% × (job tags found in
+  resume) + 40% × (known skills in title/description found in resume).
+  Returns `{ score 0–100, matchedSkills, missingSkills, summary }`
+  (`MatchReport`). Keep this output shape stable when upgrading the scorer
+  (LLM/embeddings) — UI and `Application.matchReport` depend on it.
+  Known quirk: jobs with no tags/description skills default those components
+  to 0.5, so a tagless job can score ~50% with no listed gaps.
+
+## 5. Running, developing, verifying
+
+Docker is the supported path everywhere:
+
+```bash
+cp .env.example .env                  # set a strong POSTGRES_PASSWORD
+docker compose up -d --build          # app on http://localhost:3000 (APP_PORT overridable)
+docker compose logs -f app            # entrypoint runs `prisma db push` then `next start`
+docker compose run --rm app node prisma/seed.mjs   # sample data (bypasses entrypoint db-push)
+docker compose down                   # stop (add -v to wipe the pgdata volume)
+curl http://localhost:3000/api/health # {"ok":true,"db":"up",...}
+```
+
+Non-Docker local dev (only if Node ≥ 20 is available — the current dev
+machine's Node 16 is **not**):
+
+```bash
+npm install && npx prisma db push && npm run db:seed && npm run dev
+```
+
+Gotchas learned the hard way:
+
+- **Docker Desktop on the Windows dev machine may not be running.** If
+  `docker ps` fails to connect to the pipe, start
+  `C:\Program Files\Docker\Docker\Docker Desktop.exe` and wait for the engine.
+- **PowerShell mangles inline JSON** for `curl -d`. Test APIs with
+  `Invoke-RestMethod -Body ($obj | ConvertTo-Json)` instead, or pipe a
+  payload file. Same for SQL: write a `.sql` file (in the temp dir, not the
+  repo) and pipe it to `docker compose exec -T db psql ...`.
+
+### Definition of done for a change
+
+1. `docker compose up -d --build` succeeds (this also type-checks; there is
+   no ESLint config — `next.config.ts` sets `eslint.ignoreDuringBuilds`).
+2. `GET /api/health` returns ok and the touched pages/routes return 200.
+3. Exercise the actual changed flow end-to-end (e.g. POST a resume, check its
+   skills; re-run ingest and confirm dedup counts) — not just that it compiles.
+4. Clean up any test data you created (test resumes become "latest" and would
+   skew scoring).
+5. Update `README.md` if user-facing behaviour changed; update **this file**
+   per the standing instruction above.
+6. Commit on `main` (see git notes in §8).
+
+## 6. Deployment (user's VPS)
+
+- Copy/clone repo → set `.env` → `docker compose up -d --build`.
+- Updates: `git pull && docker compose up -d --build` (schema auto-applies via
+  entrypoint `db push`).
+- Backups: DB is the `pgdata` volume; `docker compose exec db pg_dump -U jobagg jobagg > backup.sql`.
+- HTTPS: Caddy/Nginx reverse proxy to `localhost:3000` (sample Caddyfile in README).
+- Scheduled fetching (until in-app scheduling exists): VPS cron
+  `0 8 * * * curl -s -X POST localhost:3000/api/ingest >/dev/null`.
+
+## 7. Security posture — important
+
+- **No authentication exists yet.** The app holds the user's resume and is
+  meant to be single-user. **Never advise exposing it publicly without auth**
+  (or localhost-bind + authenticated reverse proxy). Adding login is roadmap #1.
+- Secrets live only in `.env` (gitignored — verify it's never committed).
+  A local `.env` with the placeholder password from `.env.example` may exist
+  on the dev machine; the VPS `.env` must have its own strong `POSTGRES_PASSWORD`.
+- Postgres stays unpublished (compose has no `db` ports) — keep it that way.
+- Outbound calls: only the ingestion sources (RemoteOK/Arbeitnow HTTPS GETs
+  with a descriptive User-Agent). No analytics/trackers.
+
+## 8. Conventions in this codebase
+
+- **Server Components fetch Prisma directly** and pages exporting DB queries
+  set `export const dynamic = "force-dynamic"` so builds never need a DB
+  (Dockerfile supplies a dummy `DATABASE_URL` at build time for safety).
+- **Client components only where interaction is needed** (`"use client"` in
+  `src/components/*Button.tsx`, `ResumeForm.tsx`, `StatusSelect.tsx`); they
+  call the API routes and `router.refresh()`.
+- **Tailwind styling**: stone/white palette, emerald = good match/apply,
+  amber = warning/gaps. Solid colours only — no gradients.
+- Keep the `MatchReport` and `NormalizedJob` shapes stable (see §4).
+- Git: repo initialised 2026-12-11 on branch `main`; no global git identity
+  is configured on the dev machine, so past commits used
+  `git -c user.name="Job Aggregator" -c user.email="dev@localhost" commit ...`.
+  `.gitattributes` pins LF for `*.sh`/`Dockerfile` (Windows checkout safety).
+- `.env`, `node_modules/`, `.next/` are gitignored. Don't commit `.env`.
+
+## 9. Current status (as of 2026-12-11)
+
+- Scaffold **complete and verified**: production Docker build passes; health
+  endpoint, all five pages, seed, live ingestion (100 RemoteOK + 300 Arbeitnow
+  jobs at verification time, dedup confirmed on re-fetch), resume skill
+  detection, and application create/status-change all exercised successfully.
+- Local DB volume therefore contains real ingested jobs plus 4 seed jobs; the
+  active resume is the labelled sample (`Sample Resume (replace with yours)`)
+  until the user pastes their own. A fresh VPS/deploy DB starts empty — use
+  seed or the Fetch button.
+- Stack may be left running locally on port 3000; check with `docker compose ps`.
+
+## 10. Roadmap / known gaps (prompted features, in suggested order)
+
+1. **Authentication** (single-user password or Auth.js) — before public exposure.
+2. **Resume upload**: PDF/DOCX upload with server-side text extraction
+   (today: paste plain text only).
+3. **LLM tailoring**: per-job resume advice (bullet rewrites, keywords) via an
+   LLM API; extend `MatchReport`, don't replace its shape. Needs user's API key/config.
+4. **More sources**: Adzuna, USAJobs, employer Greenhouse/Lever boards (some need API keys — ask user).
+5. **In-app scheduling + alerts** ("N new jobs ≥80% match"), and email/webhook notifications if wanted.
+6. **Smarter recommendations**: embeddings/`pgvector`, salary/location filters, saved searches (`SearchProfile` exists).
+7. **Prisma migrations**: replace entrypoint `db push` with `migrate deploy` once schema settles.
+8. ESLint config if/when linting is wanted (`ignoreDuringBuilds` currently on).
+
+## Instruction & decision log
+
+_Newest first. Add an entry for every new user instruction, and update the
+sections above to match._
+
+- **2026-12-11 — AGENTS.md created at user's request.** User instructed:
+  "add an agents.md file with all the context needed, and continue to update
+  it as I provide new instructions." → This file created; standing instruction
+  recorded at the top and applied from now on.
+- **2026-12-11 — Project scaffolded.** User asked for a job-aggregator website
+  with posting aggregation, apply recommendations, and resume-improvement
+  advice, delegating framework choice, to be deployed on their VPS.
+  → Chose Next.js 15 + TypeScript + Tailwind v4 + PostgreSQL/Prisma +
+  Docker Compose; built ingestion (RemoteOK, Arbeitnow), rule-based matching
+  with gap analysis, resume page, application pipeline, seed data; verified
+  via `docker compose up --build` and live API tests; initialised git on `main`.
