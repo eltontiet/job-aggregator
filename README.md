@@ -27,7 +27,7 @@ Open http://localhost:3000, then:
 
 1. Click **Fetch latest jobs** (pulls RemoteOK + Arbeitnow, no API keys needed), or seed samples:
    `docker compose run --rm app node prisma/seed.mjs`
-2. Go to **Resume**, paste your resume text, save.
+2. Go to **Resume**, upload your resume as a PDF/TXT (text is extracted server-side) or paste its text, save.
 3. **Jobs** now show match %; open one to see matched vs missing skills, and save it to track.
 
 ## Deploying on your VPS
@@ -109,7 +109,8 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 ## Roadmap — good next prompts
 
 1. **Authentication** (e.g. single-user password / Auth.js) before public exposure.
-2. **Resume upload**: accept PDF/DOCX and extract text server-side.
+2. **Resume upload**: PDF/TXT upload with server-side text extraction is in
+   (max 10 MB; scanned/image-only PDFs fall back to paste). Still possible: DOCX and OCR.
 3. **LLM tailoring**: per-job suggestions (bullet rewrites, keywords to add) via an
    LLM API — the `MatchReport` shape is designed to be extended, not replaced.
 4. **More sources**: LinkedIn/Indeed/Glassdoor adapters are in — note the direct
@@ -129,5 +130,5 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 | `GET /api/health` | liveness + DB check |
 | `GET /api/jobs?q=&location=&source=&remote=true&limit=` | jobs with match vs latest resume (Jobs page has location/source filter inputs) |
 | `POST /api/ingest` `{source?}` | fetch & upsert from all/one source |
-| `POST /api/resumes` `{name?, rawText}` | save resume, auto-detect skills |
+| `POST /api/resumes` `{name?, rawText}` or multipart `{file, name?}` | save resume (pasted text, or PDF/TXT upload with text extraction), auto-detect skills |
 | `POST /api/applications` `{jobId}` / `PATCH /api/applications/:id` `{status}` | track & move applications |

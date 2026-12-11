@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { ResumeForm } from "@/components/ResumeForm";
+import { ResumeUploadForm } from "@/components/ResumeUploadForm";
 import { MatchBadge } from "@/components/MatchBadge";
 import { scoreJobAgainstResume } from "@/lib/matching";
 
@@ -23,10 +24,12 @@ export default async function ResumePage() {
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Resume</h1>
         <p className="mt-1 text-sm text-stone-600">
-          Your latest resume drives match scores everywhere. Paste the text of your resume — skills are detected
-          automatically. (PDF/Word upload with text extraction is a planned upgrade.)
+          Your latest resume drives match scores everywhere. Upload a PDF/TXT file or paste the text —
+          skills are detected automatically either way.
         </p>
       </div>
+
+      <ResumeUploadForm />
 
       <ResumeForm />
 

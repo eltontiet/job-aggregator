@@ -47,7 +47,7 @@ export function ResumeForm() {
           onChange={(e) => setRawText(e.target.value)}
           required
           rows={12}
-          placeholder="Paste your resume here… (PDF upload comes later; plain text works today — copy text out of your PDF/Word doc)"
+          placeholder="Paste your resume text here… (or upload a PDF/TXT file above)"
           className="mt-1 w-full rounded border border-stone-300 px-3 py-2 font-mono text-sm focus:border-stone-900 focus:outline-none"
         />
       </label>

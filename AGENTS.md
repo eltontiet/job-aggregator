@@ -94,12 +94,12 @@ src/
     api/health/route.ts          GET liveness + DB check
     api/jobs/route.ts            GET jobs (+ match vs latest resume)
     api/ingest/route.ts          POST {source?} ingest one/all sources (maxDuration 300)
-    api/resumes/route.ts         GET list / POST {name?, rawText} (auto skill detection)
+    api/resumes/route.ts         GET list / POST JSON {name?, rawText} or multipart PDF/TXT upload (unpdf extraction, 10 MB cap; auto skill detection)
     api/applications/route.ts    GET list / POST {jobId,...} (one per job; scores on save)
     api/applications/[id]/route.ts PATCH {status?, notes?}
   components/
     JobCard.tsx, MatchBadge.tsx        (server-renderable)
-    IngestButton.tsx, SaveJobButton.tsx, ResumeForm.tsx, StatusSelect.tsx  ("use client")
+    IngestButton.tsx, SaveJobButton.tsx, ResumeForm.tsx, ResumeUploadForm.tsx, StatusSelect.tsx  ("use client")
 Dockerfile / docker-compose.yml / docker-entrypoint.sh
 .env.example (copy to .env) / README.md (human docs)
 ```
@@ -253,6 +253,9 @@ Gotchas learned the hard way:
   google-indeed, 0 google-glassdoor in the default queries, 14 other portals;
   dedup re-run clean; URLs prefer direct apply links). Jobs page + `/api/jobs`
   support `location=` (and `source=`) filters, verified live (`location=Berlin`).
+- **PDF resume upload (2026-12-11)**: `POST /api/resumes` accepts multipart
+  PDF/TXT (unpdf extraction verified live: generated test PDF → 15 skills;
+  TXT upload and unsupported-type 400 also verified; test resumes cleaned up).
 - Scaffold **complete and verified**: production Docker build passes; health
   endpoint, all five pages, seed, live ingestion (100 RemoteOK + 300 Arbeitnow
   jobs at verification time, dedup confirmed on re-fetch), resume skill
@@ -266,8 +269,8 @@ Gotchas learned the hard way:
 ## 10. Roadmap / known gaps (prompted features, in suggested order)
 
 1. **Authentication** (single-user password or Auth.js) — before public exposure.
-2. **Resume upload**: PDF/DOCX upload with server-side text extraction
-   (today: paste plain text only).
+2. **Resume upload**: PDF/TXT upload with server-side extraction (unpdf) is in.
+   Still possible: DOCX support and OCR for scanned/image-only PDFs.
 3. **LLM tailoring**: per-job resume advice (bullet rewrites, keywords) via an
    LLM API; extend `MatchReport`, don't replace its shape. Needs user's API key/config.
 4. **More sources**: LinkedIn/Indeed/Glassdoor adapters added (direct scrapers
@@ -284,6 +287,13 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-11 — PDF resume upload added at user's request.** → `unpdf`
+  added; `/api/resumes` now also accepts multipart PDF/TXT uploads (10 MB cap,
+  clear errors for unsupported/empty/scanned-no-text files), extracting text
+  server-side into the same Resume+skills flow. New `ResumeUploadForm`
+  component on the Resume page above paste-text. Verified end-to-end with a
+  generated text PDF (15 skills detected), a TXT upload (filename as default
+  name), and an unsupported-type rejection; test resumes deleted afterwards.
 - **2026-12-11 — SerpApi key added by user and tested.** User added
   `SERPAPI_KEY` to `.env` and asked for a test. → Found Compose wasn't passing
   the key into the app (added passthrough for `SERPAPI_KEY`/`JOB_SEARCH_KEYWORDS`),
