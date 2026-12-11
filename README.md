@@ -33,7 +33,7 @@ Open http://localhost:3000, then:
 ## Deploying on your VPS
 
 ```bash
-git clone <your-repo> job-aggregator && cd job-aggregator   # or copy this folder over
+git clone https://github.com/eltontiet/job-aggregator.git && cd job-aggregator
 cp .env.example .env && nano .env                            # strong POSTGRES_PASSWORD
 docker compose up -d --build
 docker compose logs -f app                                   # check it booted

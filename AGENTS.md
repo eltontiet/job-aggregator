@@ -173,7 +173,8 @@ Gotchas learned the hard way:
 
 ## 6. Deployment (user's VPS)
 
-- Copy/clone repo → set `.env` → `docker compose up -d --build`.
+- Clone the public repo (`git clone https://github.com/eltontiet/job-aggregator.git`),
+  set `.env` → `docker compose up -d --build`.
 - Updates: `git pull && docker compose up -d --build` (schema auto-applies via
   entrypoint `db push`).
 - Backups: DB is the `pgdata` volume; `docker compose exec db pg_dump -U jobagg jobagg > backup.sql`.
@@ -204,14 +205,20 @@ Gotchas learned the hard way:
 - **Tailwind styling**: stone/white palette, emerald = good match/apply,
   amber = warning/gaps. Solid colours only — no gradients.
 - Keep the `MatchReport` and `NormalizedJob` shapes stable (see §4).
-- Git: repo initialised 2026-12-11 on branch `main`; no global git identity
-  is configured on the dev machine, so past commits used
-  `git -c user.name="Job Aggregator" -c user.email="dev@localhost" commit ...`.
-  `.gitattributes` pins LF for `*.sh`/`Dockerfile` (Windows checkout safety).
+- Git/GitHub: local repo initialised 2026-12-11 on branch `main`; pushed to the
+  **public** GitHub repo `eltontiet/job-aggregator`
+  (https://github.com/eltontiet/job-aggregator, remote `origin`, HTTPS).
+  GitHub CLI 2.106.1 is installed (winget) and authenticated as `eltontiet`
+  (keyring). Global git identity is `Elton <eltontiet@gmail.com>` — plain
+  `git commit` uses it (the pre-push history was rewritten from a placeholder
+  identity to it). `.gitattributes` pins LF for `*.sh`/`Dockerfile`
+  (Windows checkout safety).
 - `.env`, `node_modules/`, `.next/` are gitignored. Don't commit `.env`.
 
 ## 9. Current status (as of 2026-12-11)
 
+- **Pushed to GitHub**: public repo `eltontiet/job-aggregator`, `main` tracking
+  `origin/main`; `.env` verified untracked before pushing.
 - Scaffold **complete and verified**: production Docker build passes; health
   endpoint, all five pages, seed, live ingestion (100 RemoteOK + 300 Arbeitnow
   jobs at verification time, dedup confirmed on re-fetch), resume skill
@@ -240,6 +247,12 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-11 — Added to GitHub at user's request.** User chose public visibility,
+  repo name `job-aggregator`, and installing GitHub CLI with a one-time browser
+  login. → Installed `gh` 2.106.1 via winget, user authenticated as `eltontiet`,
+  rewrote pre-push commit authors to the global git identity, verified `.env`
+  untracked, created https://github.com/eltontiet/job-aggregator (public) and
+  pushed `main`. Updated §6/§8/§9 and README clone URL accordingly.
 - **2026-12-11 — AGENTS.md created at user's request.** User instructed:
   "add an agents.md file with all the context needed, and continue to update
   it as I provide new instructions." → This file created; standing instruction
