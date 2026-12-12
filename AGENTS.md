@@ -294,7 +294,15 @@ Gotchas learned the hard way:
 4. **More sources**: LinkedIn/Indeed/Glassdoor adapters added (direct scrapers
    usually bot-blocked; SerpApi Google Jobs is the reliable route — needs the
    user's free `SERPAPI_KEY`). Still possible: Adzuna, USAJobs, employer
-   Greenhouse/Lever boards (some need API keys — ask user).
+   Greenhouse/Lever boards (some need API keys — ask user). Canadian
+   shortlist (researched 2026-12-11): **Adzuna CA** is the top add — official
+   API, country code `ca`/CAD, free self-serve app_id/app_key, `where`
+   location param (developer.adzuna.com). Next: Jooble CA (free key on
+   request, reported 500-request lifetime cap), Talent.com publisher API
+   (partner-gated). Job Bank open data is a monthly ~52 MB UTF-16 TSV
+   (~59k postings, ~1 month lag, no apply URLs/descriptions) — poor fit for
+   live job discovery. Eluta/Jobillico/Workopolis/Indeed.ca etc. have no
+   public API.
 5. **In-app scheduling + alerts** ("N new jobs ≥80% match"), and email/webhook notifications if wanted.
 6. **Smarter recommendations**: embeddings/`pgvector`, salary/location filters, saved searches (`SearchProfile` exists).
 7. **Prisma migrations**: replace entrypoint `db push` with `migrate deploy` once schema settles.
@@ -305,6 +313,15 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-11 — Canadian portal research at user's request (no code changed).**
+  User asked for job portals that work well for Canada. → Researched and
+  ranked by (Canadian coverage × programmatic access): Adzuna CA first
+  (official free self-serve API, `ca` endpoint verified live), then Jooble CA
+  (free key on request) and Talent.com (partner API); Job Bank open data
+  assessed and deprioritised (monthly bulk file, no apply links/descriptions);
+  Eluta/Jobillico/Workopolis/Indeed.ca/ZipRecruiter.ca have no public API.
+  Shortlist recorded in roadmap item 4. Implementation pending user's choice
+  (Adzuna/Jooble need free keys registered by the user).
 - **2026-12-11 — Location detection + location-based fetching, at user's
   request.** User asked to fetch based on location and obtain the user's
   location via IP or location services. → Added `LocationCard` (dashboard):
