@@ -5,6 +5,7 @@ import { getActiveResume } from "@/lib/resumes";
 import { LEVEL_FILTERS } from "@/lib/level";
 import { scoreJobAgainstResume } from "@/lib/matching";
 import { JobCard } from "@/components/JobCard";
+import { LocationInput } from "@/components/LocationInput";
 import { IngestButton } from "@/components/IngestButton";
 
 export const dynamic = "force-dynamic";
@@ -19,16 +20,7 @@ export default async function JobsPage({
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const [locationRows, sourceRows] = await Promise.all([
-    prisma.job.findMany({
-      distinct: ["location"],
-      where: { location: { not: null } },
-      select: { location: true },
-      take: 500,
-    }),
-    prisma.job.groupBy({ by: ["source"] }),
-  ]);
-  const locations = [...new Set(locationRows.flatMap((r) => (r.location ? [r.location] : [])))].sort().slice(0, 60);
+  const [sourceRows] = await Promise.all([prisma.job.groupBy({ by: ["source"] })]);
   const sources = sourceRows.map((r) => r.source).sort();
 
   const jobs = await prisma.job.findMany({
@@ -52,7 +44,7 @@ export default async function JobsPage({
       ...(source ? { source } : {}),
       ...(remote === "on" ? { remote: true } : {}),
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: sort === "location" ? [{ location: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }] : { createdAt: "desc" },
     take: 500,
   });
 
@@ -88,18 +80,9 @@ export default async function JobsPage({
         </label>
         <label className="text-sm font-medium text-stone-700">
           Location
-          <input
-            name="location"
-            defaultValue={location ?? ""}
-            placeholder="city, country, Remote…"
-            list="location-options"
-            className="mt-1 block w-52 rounded border border-stone-300 px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
-          />
-          <datalist id="location-options">
-            {locations.map((loc) => (
-              <option key={loc} value={loc} />
-            ))}
-          </datalist>
+          <span className="mt-1 block w-52">
+            <LocationInput name="location" defaultValue={location ?? ""} placeholder="city, country, Remote…" />
+          </span>
         </label>
         <label className="text-sm font-medium text-stone-700">
           Source
@@ -156,6 +139,7 @@ export default async function JobsPage({
           >
             <option value="newest">Newest first</option>
             <option value="match">Best match</option>
+            <option value="location">Location (A–Z)</option>
           </select>
         </label>
         <button type="submit" className="rounded bg-stone-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-stone-700">

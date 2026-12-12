@@ -122,6 +122,7 @@ src/
     api/ingest/route.ts          POST {source?, location?} ingest one/all sources (maxDuration 300)
     api/location/route.ts        GET/POST/DELETE the saved location label (default SearchProfile)
     api/location/ip/route.ts     GET IP-based location suggestion (ipapi.co; private IPs → located:false)
+    api/locations/route.ts       GET ?q= catalog location suggestions (prefix matches first)
     api/resumes/route.ts         GET list / POST JSON {name?, rawText} or multipart PDF/TXT upload (unpdf extraction, 10 MB cap; auto skill detection)
     api/applications/route.ts    GET list / POST {jobId,...} (one per job; scores on save)
     api/applications/[id]/route.ts PATCH {status?, notes?}
@@ -225,6 +226,11 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
   boards (Arbeitnow's 300/page ≈ 3 hours of postings — deep paging there is
   pointless), window-filtered by `postedAt`. Jobs API limit default 100 /
   max 500; Jobs page shows up to 500.
+- **Location suggestions & sorting**: `LocationInput` (client) merges
+  catalog locations (`/api/locations`, DB labels as stored) with live
+  Nominatim place results normalised to "City, Country"; used in the Jobs
+  filter and the dashboard manual-location form. Jobs sort supports
+  `sort=location` (label A–Z, nulls last, API + page) alongside date/match.
 
 ## 5. Running, developing, verifying
 
@@ -434,6 +440,15 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — Location suggestions + sort by location (user's request).**
+  → New `GET /api/locations?q=` (distinct catalog locations, prefix matches
+  first) and reusable client `LocationInput` merging catalog suggestions with
+  live Nominatim places ("City, Country"), wired into the Jobs filter
+  (replacing the datalist) and the dashboard manual-location form. Jobs
+  sort gains `location` (A–Z, nulls last) in page + API (`sort=match` also
+  added to the API). Verified live: q=Ber/Van suggestion lists, DB-ordered
+  A–Z sequence, sort option selected in page HTML, Nominatim field shape.
+  Temp test user deleted afterwards; owner's account/resumes untouched.
 - **2026-12-12 — Deep pagination to window/frontier (user's request).** User
   asked how far pages can go and suggested date-sorted fetching back ~1 week
   or until every job is a duplicate. → Added `FetchPageContext` (cutoff +

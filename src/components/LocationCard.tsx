@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { LocationInput } from "./LocationInput";
 
 const STORAGE_KEY = "userLocation";
 
@@ -190,12 +191,12 @@ export function LocationCard() {
         </p>
       )}
 
-      <form onSubmit={submitManual} className="mt-3 flex max-w-md gap-2">
-        <input
+      <form onSubmit={submitManual} className="mt-3 flex max-w-md items-start gap-2">
+        <LocationInput
           value={manual}
-          onChange={(e) => setManual(e.target.value)}
+          onChange={setManual}
           placeholder="…or type a location, e.g. Berlin, Germany"
-          className="w-full rounded border border-stone-300 px-3 py-1.5 text-sm focus:border-stone-900 focus:outline-none"
+          className="w-full"
         />
         <button
           type="submit"

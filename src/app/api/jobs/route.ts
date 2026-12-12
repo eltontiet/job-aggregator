@@ -6,7 +6,7 @@ import { scoreJobAgainstResume } from "@/lib/matching";
 
 export const dynamic = "force-dynamic";
 
-/** GET /api/jobs?q=&location=&level=&source=&remote=true&duplicates=exclude|include|only&limit=50
+/** GET /api/jobs?q=&location=&level=&source=&remote=true&duplicates=exclude|include|only&sort=date|location|match&limit=100
  *  Duplicates (cross-source copies marked at ingestion) are excluded by default.
  *  Each job includes a match report against the caller's latest resume, if any. */
 export async function GET(request: Request) {
@@ -20,6 +20,7 @@ export async function GET(request: Request) {
   const remote = searchParams.get("remote") === "true";
   const source = searchParams.get("source")?.trim();
   const duplicates = searchParams.get("duplicates");
+  const sort = searchParams.get("sort");
   const limit = Math.min(Number(searchParams.get("limit") ?? 100) || 100, 500);
 
   const jobs = await prisma.job.findMany({
@@ -43,16 +44,19 @@ export async function GET(request: Request) {
       ...(remote ? { remote: true } : {}),
       ...(source ? { source } : {}),
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: sort === "location" ? [{ location: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }] : { createdAt: "desc" },
     take: limit,
   });
 
   const latestResume = await getActiveResume(user.id);
 
-  return NextResponse.json({
-    jobs: jobs.map((job) => ({
-      ...job,
-      match: scoreJobAgainstResume(job, latestResume),
-    })),
-  });
+  const withMatch = jobs.map((job) => ({
+    ...job,
+    match: scoreJobAgainstResume(job, latestResume),
+  }));
+  if (sort === "match") {
+    withMatch.sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1));
+  }
+
+  return NextResponse.json({ jobs: withMatch });
 }
