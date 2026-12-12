@@ -1,4 +1,4 @@
-import { stripHtml, toDate, type JobSource, type NormalizedJob } from "./types";
+import { stripHtml, toDate, type FetchPageContext, type JobSource, type NormalizedJob } from "./types";
 
 interface RemoteOkJob {
   id?: string | number;
@@ -21,7 +21,7 @@ interface RemoteOkJob {
 export const remoteOkSource: JobSource = {
   id: "remoteok",
   label: "RemoteOK",
-  async fetchJobs(): Promise<NormalizedJob[]> {
+  async fetchJobs(_location?: string, pageContext?: FetchPageContext): Promise<NormalizedJob[]> {
     const response = await fetch("https://remoteok.com/api", {
       headers: { "User-Agent": "job-aggregator/0.1 (+personal job search)" },
       next: { revalidate: 0 },
@@ -29,7 +29,8 @@ export const remoteOkSource: JobSource = {
     if (!response.ok) throw new Error(`RemoteOK responded ${response.status}`);
 
     const data = (await response.json()) as RemoteOkJob[];
-    return data
+    // Single latest-100 response (no pagination); window filter trims older rows.
+    const mapped = data
       .filter((job) => job.id !== undefined && job.position)
       .map((job) => ({
         source: "remoteok",
@@ -47,5 +48,6 @@ export const remoteOkSource: JobSource = {
         tags: (job.tags ?? []).map((t) => t.toLowerCase()),
         postedAt: toDate(job.date),
       }));
+    return pageContext ? mapped.filter((j) => !j.postedAt || j.postedAt >= pageContext.cutoff) : mapped;
   },
 };

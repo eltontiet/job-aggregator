@@ -213,10 +213,18 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
   average); job pages show the best resume *for that job* when you have
   several. DELETE removes a resume (promoting the latest remaining to
   starred if needed; applications keep their score snapshot).
-- **Fetch volume**: JSearch `num_pages` (default 3, `JSEARCH_NUM_PAGES`),
-  SerpApi `next_page_token` loop (default 3 pages, `SERPAPI_NUM_PAGES`),
-  LinkedIn `start=0,25` (description enrichment capped at 25). Jobs API
-  limit default 100 / max 500; Jobs page shows up to 500.
+- **Fetch volume / deep pagination**: paginated sources loop pages until
+  a page is entirely known locally, entirely older than the fetch window
+  (`JOB_FETCH_WINDOW_DAYS`, default 7), empty, or the per-source cap —
+  so repeat fetches cheaply stop at the frontier while first fetches go
+  deep. JSearch: cursor loop, ≤10 pages/query (`JSEARCH_NUM_PAGES`), server
+  `date_posted` mirrors the window. SerpApi: `next_page_token` loop, ≤5
+  pages/query (`SERPAPI_NUM_PAGES`; early-stop verified: 20 fetched/0 new).
+  LinkedIn: `start` offsets by 10 up to 100/query (enrichment capped at 25;
+  later-page errors keep collected jobs). RemoteOK/Arbeitnow: single-page
+  boards (Arbeitnow's 300/page ≈ 3 hours of postings — deep paging there is
+  pointless), window-filtered by `postedAt`. Jobs API limit default 100 /
+  max 500; Jobs page shows up to 500.
 
 ## 5. Running, developing, verifying
 
@@ -426,6 +434,21 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — Deep pagination to window/frontier (user's request).** User
+  asked how far pages can go and suggested date-sorted fetching back ~1 week
+  or until every job is a duplicate. → Added `FetchPageContext` (cutoff +
+  known-check) threaded through ingestion; JSearch cursor loop (≤10
+  pages/query, `date_posted` from window, partial results kept on later-page
+  errors), SerpApi token loop (≤5/query, early-stop verified), LinkedIn
+  offsets by 10 to 100/query (429 observed — deep loop unverified live this
+  run), RemoteOK/Arbeitnow window filtering (Arbeitnow intentionally stays
+  single-page: ~300 jobs/3h firehose). Fixed epoch-seconds parsing for
+  Arbeitnow `created_at` (was landing in 1970). Verified live: JSearch
+  Vancouver 68 new, Toronto 173 new (first deep fetch; ~25 credits total
+  across tests), SerpApi Vancouver early-stop (20 fetched, 0 created, 2
+  searches). Tradeoff noted: the 7-day window (tunable via
+  JOB_FETCH_WINDOW_DAYS) means older-but-still-open postings are never
+  fetched.
 - **2026-12-12 — Resume deletion/selection/recommendation + larger fetches
   (user's request).** → DELETE/PATCH `/api/resumes/[id]` (owner-only; delete
   promotes latest remaining to active), starred `isDefault` active-resume

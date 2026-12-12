@@ -1,4 +1,4 @@
-import { stripHtml, toDate, type JobSource, type NormalizedJob } from "./types";
+import { stripHtml, toDate, type FetchPageContext, type JobSource, type NormalizedJob } from "./types";
 
 interface ArbeitnowJob {
   slug?: string;
@@ -10,7 +10,7 @@ interface ArbeitnowJob {
   url?: string;
   tags?: string[];
   job_types?: string[];
-  created_at?: string;
+  created_at?: string | number; // API returns epoch seconds
 }
 
 interface ArbeitnowResponse {
@@ -24,7 +24,7 @@ interface ArbeitnowResponse {
 export const arbeitnowSource: JobSource = {
   id: "arbeitnow",
   label: "Arbeitnow",
-  async fetchJobs(): Promise<NormalizedJob[]> {
+  async fetchJobs(_location?: string, pageContext?: FetchPageContext): Promise<NormalizedJob[]> {
     const response = await fetch("https://www.arbeitnow.com/api/job-board-api?remote=true", {
       headers: { "User-Agent": "job-aggregator/0.1 (+personal job search)" },
       next: { revalidate: 0 },
@@ -32,7 +32,9 @@ export const arbeitnowSource: JobSource = {
     if (!response.ok) throw new Error(`Arbeitnow responded ${response.status}`);
 
     const payload = (await response.json()) as ArbeitnowResponse;
-    return (payload.data ?? [])
+    // Single page (~300 newest, a few hours of this firehose board) — deeper
+    // pagination isn't worthwhile; the fetch window just trims older rows.
+    const mapped = (payload.data ?? [])
       .filter((job) => job.slug && job.title && job.url)
       .map((job) => ({
         source: "arbeitnow",
@@ -47,5 +49,6 @@ export const arbeitnowSource: JobSource = {
         tags: (job.tags ?? []).map((t) => t.toLowerCase()),
         postedAt: toDate(job.created_at),
       }));
+    return pageContext ? mapped.filter((j) => !j.postedAt || j.postedAt >= pageContext.cutoff) : mapped;
   },
 };

@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { companyKeyOf, findDuplicateOf, titleKeyOf } from "./dedup";
 import { detectLevel } from "./level";
 import { getSource, SOURCES } from "./sources";
+import type { FetchPageContext } from "./sources/types";
 
 export interface IngestResult {
   source: string;
@@ -31,6 +32,21 @@ export async function runIngestion(sourceId?: string, location?: string, userId?
       : undefined) ||
     undefined;
 
+  // Fetch window (default 7 days, JOB_FETCH_WINDOW_DAYS): paginated sources
+  // stop once a page is entirely known locally or older than the window.
+  const windowDays = Math.min(Math.max(parseInt(process.env.JOB_FETCH_WINDOW_DAYS || "7", 10) || 7, 1), 90);
+  const pageContext: FetchPageContext = {
+    cutoff: new Date(Date.now() - windowDays * 24 * 60 * 60 * 1000),
+    isKnown: async (job) => {
+      const byId = await prisma.job.findUnique({
+        where: { source_externalId: { source: job.source, externalId: job.externalId } },
+        select: { id: true },
+      });
+      if (byId) return true;
+      return (await findDuplicateOf(job)) !== null;
+    },
+  };
+
   const sources = sourceId ? SOURCES.filter((s) => s.id === sourceId) : SOURCES;
   if (sourceId && sources.length === 0) {
     return [{ source: sourceId, fetched: 0, created: 0, updated: 0, ok: false, message: "Unknown source" }];
@@ -40,7 +56,7 @@ export async function runIngestion(sourceId?: string, location?: string, userId?
 
   for (const source of sources) {
     try {
-      const jobs = await source.fetchJobs(effectiveLocation);
+      const jobs = await source.fetchJobs(effectiveLocation, pageContext);
       let created = 0;
       let updated = 0;
 

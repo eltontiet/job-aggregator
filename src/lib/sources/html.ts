@@ -1,4 +1,22 @@
-import { stripHtml } from "./types";
+import { stripHtml, type FetchPageContext, type NormalizedJob } from "./types";
+
+/**
+ * Decide whether a paginated source should stop after this page:
+ * stop when the page is empty, every job is already known locally, or
+ * every dated job is older than the fetch window. Without a context
+ * (legacy direct calls) stop after the first page.
+ */
+export async function shouldStopPaging(
+  pageJobs: NormalizedJob[],
+  pageContext?: FetchPageContext,
+): Promise<boolean> {
+  if (pageJobs.length === 0) return true;
+  if (!pageContext) return true;
+  const known = await Promise.all(pageJobs.map((job) => pageContext.isKnown(job).catch(() => false)));
+  if (known.every(Boolean)) return true;
+  const dated = pageJobs.filter((job) => job.postedAt);
+  return dated.length > 0 && dated.every((job) => job.postedAt! < pageContext.cutoff);
+}
 
 /**
  * Helpers shared by the HTML-scraping portal adapters

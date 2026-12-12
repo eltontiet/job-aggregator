@@ -16,6 +16,18 @@ export interface NormalizedJob {
   postedAt?: Date;
 }
 
+/**
+ * Paging control supplied by ingestion so adapters can stop early:
+ * once a whole page is already known locally, or everything on the page
+ * is older than the fetch window, deeper pages only burn API quota.
+ */
+export interface FetchPageContext {
+  /** Jobs posted before this instant are outside the fetch window. */
+  cutoff: Date;
+  /** True when the posting is already in our DB (this source or a cross-source equivalent). */
+  isKnown: (job: NormalizedJob) => Promise<boolean>;
+}
+
 export interface JobSource {
   id: string;
   label: string;
@@ -23,8 +35,9 @@ export interface JobSource {
    * Fetch postings, optionally biased to the user's location label
    * (e.g. "Berlin, Germany"). Portal/aggregator sources pass it to their
    * search APIs; global boards (RemoteOK/Arbeitnow) may ignore it.
+   * Paginated sources use `pageContext` to stop at known/expired pages.
    */
-  fetchJobs(location?: string): Promise<NormalizedJob[]>;
+  fetchJobs(location?: string, pageContext?: FetchPageContext): Promise<NormalizedJob[]>;
 }
 
 /** Strip HTML tags from a source-supplied description. */
@@ -44,7 +57,9 @@ export function stripHtml(html: string | undefined | null): string {
 
 function toDate(value: unknown): Date | undefined {
   if (typeof value !== "string" && typeof value !== "number") return undefined;
-  const date = new Date(value);
+  // Arbeitnow reports epoch *seconds*; treat implausibly small numbers as seconds.
+  const ms = typeof value === "number" && value < 1e11 ? value * 1000 : value;
+  const date = new Date(ms);
   return Number.isNaN(date.getTime()) ? undefined : date;
 }
 

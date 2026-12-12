@@ -1,6 +1,6 @@
 import { extractSkills } from "../skills";
-import { getSearchQueries, parseSalary } from "./html";
-import { stripHtml, type JobSource, type NormalizedJob } from "./types";
+import { getSearchQueries, parseSalary, shouldStopPaging } from "./html";
+import { stripHtml, type FetchPageContext, type JobSource, type NormalizedJob } from "./types";
 
 interface SerpApiGoogleJob {
   job_id?: string;
@@ -41,7 +41,7 @@ interface SerpApiResponse {
 export const serpApiGoogleJobsSource: JobSource = {
   id: "google-jobs",
   label: "Google Jobs via SerpApi (LinkedIn/Indeed/Glassdoor)",
-  async fetchJobs(location?: string): Promise<NormalizedJob[]> {
+  async fetchJobs(location?: string, pageContext?: FetchPageContext): Promise<NormalizedJob[]> {
     const apiKey = process.env.SERPAPI_KEY;
     if (!apiKey) {
       throw new Error(
@@ -64,7 +64,7 @@ export const serpApiGoogleJobsSource: JobSource = {
     };
 
     // SERPAPI_NUM_PAGES pages per query (each page is one search credit).
-    const maxPages = Math.min(Math.max(parseInt(process.env.SERPAPI_NUM_PAGES || "3", 10) || 3, 1), 5);
+    const maxPages = Math.min(Math.max(parseInt(process.env.SERPAPI_NUM_PAGES || "5", 10) || 5, 1), 10);
 
     for (const query of getSearchQueries()) {
      let nextPageToken: string | undefined;
@@ -80,6 +80,7 @@ export const serpApiGoogleJobsSource: JobSource = {
       }
       if (payload.error) throw new Error(`SerpApi error: ${payload.error}`);
 
+      const pageJobs: NormalizedJob[] = [];
       for (const job of payload.jobs_results ?? payload.jobs ?? []) {
         if (!job.job_id || !job.title) continue;
         const via = (job.via ?? "").toLowerCase();
@@ -102,7 +103,7 @@ export const serpApiGoogleJobsSource: JobSource = {
 
         const tags = [...new Set([...(job.extensions ?? []).map((t) => t.toLowerCase()), ...extractSkills(`${job.title} ${description}`)])];
 
-        jobs.push({
+        const normalized: NormalizedJob = {
           source,
           externalId: job.job_id,
           title: job.title,
@@ -116,8 +117,11 @@ export const serpApiGoogleJobsSource: JobSource = {
           currency,
           tags,
           postedAt: undefined,
-        });
+        };
+        pageJobs.push(normalized);
       }
+      jobs.push(...pageJobs);
+      if (await shouldStopPaging(pageJobs, pageContext)) break;
       nextPageToken = payload.serpapi_pagination?.next_page_token;
       if (!nextPageToken) break;
      }
