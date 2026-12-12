@@ -5,6 +5,8 @@ export interface NormalizedJob {
   title: string;
   company: string;
   location?: string;
+  latitude?: number;
+  longitude?: number;
   remote: boolean;
   type?: string;
   description: string;

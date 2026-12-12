@@ -35,6 +35,7 @@ export function LocationCard() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ipSuggestion, setIpSuggestion] = useState<string | null>(null);
+  const [ipCoords, setIpCoords] = useState<{ lat: number; lon: number } | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -56,9 +57,12 @@ export function LocationCard() {
 
     fetch("/api/location/ip")
       .then((r) => r.json())
-      .then((data: { located?: boolean; label?: string }) => {
+      .then((data: { located?: boolean; label?: string; lat?: number; lon?: number }) => {
         if (cancelled || !data.located || !data.label) return;
         setIpSuggestion(data.label);
+        if (data.lat !== undefined && data.lon !== undefined) {
+          setIpCoords({ lat: data.lat, lon: data.lon });
+        }
       })
       .catch(() => undefined);
 
@@ -79,7 +83,11 @@ export function LocationCard() {
     await fetch("/api/location", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ label: next.label }),
+      body: JSON.stringify(
+        next.lat !== undefined && next.lon !== undefined
+          ? { label: next.label, lat: next.lat, lon: next.lon }
+          : { label: next.label },
+      ),
     }).catch(() => undefined);
     router.refresh();
   }
@@ -183,7 +191,7 @@ export function LocationCard() {
         <p className="mt-3 text-sm text-stone-600">
           Your IP address suggests <strong>{ipSuggestion}</strong> (approximate).{" "}
           <button
-            onClick={() => void save({ label: ipSuggestion, source: "ip" })}
+            onClick={() => void save({ label: ipSuggestion, source: "ip", lat: ipCoords?.lat, lon: ipCoords?.lon })}
             className="font-medium text-stone-900 underline"
           >
             Use this location

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { distanceForJob, ensureJobCoords, resolveUserCenter } from "@/lib/geo";
 import { getActiveResume } from "@/lib/resumes";
 import { LEVEL_FILTERS } from "@/lib/level";
 import { scoreJobAgainstResume } from "@/lib/matching";
@@ -13,9 +14,9 @@ export const dynamic = "force-dynamic";
 export default async function JobsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; location?: string; source?: string; level?: string; duplicates?: string; remote?: string; sort?: string }>;
+  searchParams: Promise<{ q?: string; location?: string; source?: string; level?: string; duplicates?: string; remote?: string; sort?: string; within?: string }>;
 }) {
-  const { q, location, source, level, duplicates, remote, sort } = await searchParams;
+  const { q, location, source, level, duplicates, remote, sort, within } = await searchParams;
 
   const user = await getCurrentUser();
   if (!user) redirect("/login");
@@ -50,7 +51,25 @@ export default async function JobsPage({
 
   const latestResume = await getActiveResume(user.id);
 
-  const scored = jobs.map((job) => ({ job, match: scoreJobAgainstResume(job, latestResume) }));
+  const withinRaw = Number(within);
+  const withinKm = Number.isFinite(withinRaw) && withinRaw > 0 ? Math.min(withinRaw, 10000) : undefined;
+  const distanceActive = withinKm !== undefined || sort === "distance";
+  const distanceCenter = distanceActive ? await resolveUserCenter(user.id) : null;
+
+  let displayJobs: ((typeof jobs)[number] & { distanceKm?: number | null })[] = jobs;
+  if (distanceCenter) {
+    await ensureJobCoords(jobs);
+    let withDistance = jobs.map((job) => ({ ...job, distanceKm: distanceForJob(distanceCenter, job) }));
+    if (withinKm !== undefined) {
+      withDistance = withDistance.filter((job) => (job.distanceKm === null ? job.remote : job.distanceKm <= withinKm));
+    }
+    if (sort === "distance") {
+      withDistance.sort((a, b) => (a.distanceKm ?? Infinity) - (b.distanceKm ?? Infinity));
+    }
+    displayJobs = withDistance;
+  }
+
+  const scored = displayJobs.map((job) => ({ job, match: scoreJobAgainstResume(job, latestResume) }));
   if (sort === "match") {
     scored.sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1));
   }
@@ -61,7 +80,7 @@ export default async function JobsPage({
         <div>
           <h1 className="text-2xl font-bold tracking-tight">Jobs</h1>
           <p className="mt-1 text-sm text-stone-600">
-            {jobs.length} result{jobs.length === 1 ? "" : "s"}
+            {scored.length} result{scored.length === 1 ? "" : "s"}
             {latestResume ? ` · scored against “${latestResume.name}”` : " · add a resume to see match scores"}
           </p>
         </div>
@@ -131,6 +150,20 @@ export default async function JobsPage({
           </select>
         </label>
         <label className="text-sm font-medium text-stone-700">
+          Distance
+          <select
+            name="within"
+            defaultValue={within ?? ""}
+            className="mt-1 block rounded border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
+          >
+            <option value="">Any distance</option>
+            <option value="20">Within 20 km</option>
+            <option value="50">Within 50 km</option>
+            <option value="100">Within 100 km</option>
+            <option value="250">Within 250 km</option>
+          </select>
+        </label>
+        <label className="text-sm font-medium text-stone-700">
           Sort
           <select
             name="sort"
@@ -140,12 +173,25 @@ export default async function JobsPage({
             <option value="newest">Newest first</option>
             <option value="match">Best match</option>
             <option value="location">Location (A–Z)</option>
+            <option value="distance">Distance (nearest)</option>
           </select>
         </label>
         <button type="submit" className="rounded bg-stone-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-stone-700">
           Apply filters
         </button>
       </form>
+
+      {distanceActive && (
+        <p className="text-sm text-stone-600">
+          {distanceCenter ? (
+            <>
+              Distances from <strong>{distanceCenter.label}</strong> · remote jobs included at any distance.
+            </>
+          ) : (
+            "Set your location on the Dashboard to use distance filters."
+          )}
+        </p>
+      )}
 
       {scored.length === 0 ? (
         <div className="rounded-lg bg-white p-6 text-sm text-stone-600 shadow-sm ring-1 ring-stone-200">

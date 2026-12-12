@@ -46,6 +46,8 @@ model Job {
   title       String
   company     String
   location    String?
+  latitude    Float?
+  longitude   Float?
   remote      Boolean   @default(false)
   type        String? // e.g. "full-time", "contract"
   description String    @default("")
@@ -159,6 +161,8 @@ model SearchProfile {
   name      String   @default("Default")
   keywords  String[] @default([])
   locations String[] @default([])
+  latitude  Float?
+  longitude Float?
   remoteOnly Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -166,4 +170,15 @@ model SearchProfile {
   user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
+}
+
+/// Cache of geocoded location labels (Photon/OpenStreetMap), keyed by the
+/// normalised label so repeated labels never re-hit the geocoder.
+model GeocodedLocation {
+  key       String   @id // normalised label
+  label     String
+  latitude  Float    @default(0)
+  longitude Float    @default(0)
+  found     Boolean  @default(true)
+  updatedAt DateTime @updatedAt
 }

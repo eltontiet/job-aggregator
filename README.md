@@ -147,7 +147,7 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 | --- | --- |
 | `GET /api/health` | liveness + DB check |
 | `POST /api/auth/register\|login\|logout`, `GET /api/auth/me` | accounts & sessions (all other APIs require a session) |
-| `GET /api/jobs?q=&location=&level=&source=&remote=true&duplicates=exclude\|include\|only&sort=date\|location\|match&limit=` | jobs with match vs your active resume; duplicates hidden by default (Jobs page has level/duplicates/location filters; sort by date, match or location A–Z) |
+| `GET /api/jobs?q=&location=&level=&source=&remote=true&within=<km>&duplicates=exclude\|include\|only&sort=date\|location\|match\|distance&limit=` | jobs with match vs your active resume; duplicates hidden by default; `within` stages (20/50/100/250 km) and distance sort use your saved location (remote jobs included at any distance) |
 | `POST /api/ingest` `{source?, location?}` | fetch & upsert from all/one source, optionally biased to a location (falls back to the saved location) |
 | `GET/POST/DELETE /api/location` | get/set/clear your saved location label |
 | `GET /api/location/ip` | approximate location suggestion from the request IP (confirm in UI before use) |

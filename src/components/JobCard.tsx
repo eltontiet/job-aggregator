@@ -15,6 +15,7 @@ export interface JobCardData {
   tags: string[];
   source: string;
   level?: string;
+  distanceKm?: number | null;
   duplicateOfId?: string | null;
   createdAt: Date;
 }
@@ -57,6 +58,9 @@ export function JobCard({ job, matchScore }: { job: JobCardData; matchScore?: nu
       )}
       <div className="mt-3 flex items-center gap-4 text-xs text-stone-500">
         <span>via {job.source}</span>
+        {job.distanceKm != null && (
+          <span className="rounded bg-emerald-100 px-1.5 py-0.5 font-medium text-emerald-800">{Math.round(job.distanceKm)} km away</span>
+        )}
         {job.duplicateOfId && (
           <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800" title="Same posting also found on another source — see the canonical listing">
             Duplicate posting

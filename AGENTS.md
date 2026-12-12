@@ -82,6 +82,7 @@ src/
   lib/
     db.ts              PrismaClient singleton
     resumes.ts         getActiveResume(userId): starred resume, else latest upload
+    geo.ts             haversine + Nominatim geocoding (cached, paced 1 req/s)
     auth.ts            bcrypt hashing + DB sessions (see §4); cookie.ts = cookie name (edge-safe)
     extract.ts         shared PDF/TXT upload extraction (unpdf), UploadError
     level.ts           detectLevel(title) + LEVEL_FILTERS for the Jobs UI
@@ -144,7 +145,8 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
 - `SearchProfile`: per-user; default profile's first `locations[0]` is the saved-location label used as ingestion fallback.
 - `User`/`Session`: accounts; only SHA-256 token hashes stored. First registered user claims all `userId = null` legacy rows.
 - `CoverLetter`: per-user template text (PDF/TXT upload or paste), tailored per job by `src/lib/coverLetter.ts`.
-- `Job.level` (detected at ingestion from title), `titleKey`/`companyKey` (dedup), `duplicateOfId` (null = canonical; duplicates hidden by default, never deleted).
+- `Job.level` (detected at ingestion from title), `titleKey`/`companyKey` (dedup), `duplicateOfId` (null = canonical; duplicates hidden by default, never deleted), `latitude/longitude` (from source or Nominatim geocoding, cached).
+- `GeocodedLocation`: Nominatim geocode cache by normalised label (`found=false` = definitive negative cache; transient failures are never cached). `SearchProfile.latitude/longitude` hold the user's saved centre coordinates when known.
 
 ## 4. How the core pieces work
 
@@ -231,6 +233,13 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
   Nominatim place results normalised to "City, Country"; used in the Jobs
   filter and the dashboard manual-location form. Jobs sort supports
   `sort=location` (label A–Z, nulls last, API + page) alongside date/match.
+- **Distance filters/sort**: `within=<km>` stages (20/50/100/250 in UI) and
+  `sort=distance` resolve the centre from the user's saved profile
+  (`resolveUserCenter`: stored coords, else geocode the label via cached
+  Nominatim — Photon times out from our Docker network, verified
+  2026-12-12). Job coordinates come from JSearch natively or ingestion-time /
+  on-demand cached geocoding (`ensureJobCoords`). Remote jobs without a
+  locatable place are included at any distance with `distanceKm: null`.
 
 ## 5. Running, developing, verifying
 
@@ -440,6 +449,18 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — Distance stages + nearest sort (user's request).** User
+  preferred distance stages (20/50/100/250 km) over plain alphabetic sort.
+  → Jobs gain latitude/longitude (JSearch-native, else cached Nominatim
+  geocoding at ingestion/on-demand/backfill; Photon was tried first but
+  times out from the Docker network — Nominatim verified, paced 1 req/s,
+  transient failures never cache-poison). `within=<km>` + `sort=distance`
+  in page/API resolve the centre from the saved profile; remote jobs
+  without a locatable place pass any radius with `distanceKm: null`.
+  Backfill geocoded 213/241 distinct catalog locations. Verified live:
+  Vancouver centre resolved exactly, nearest-first ordering holds,
+  `within=20` returned only ≤11 km jobs plus remotes, page badges/notice OK.
+  Temp test user deleted afterwards; owner's account/resume untouched.
 - **2026-12-12 — Location suggestions + sort by location (user's request).**
   → New `GET /api/locations?q=` (distinct catalog locations, prefix matches
   first) and reusable client `LocationInput` merging catalog suggestions with

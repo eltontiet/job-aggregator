@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { geocodeLocation } from "./geo";
 import { companyKeyOf, findDuplicateOf, titleKeyOf } from "./dedup";
 import { detectLevel } from "./level";
 import { getSource, SOURCES } from "./sources";
@@ -73,13 +74,25 @@ export async function runIngestion(sourceId?: string, location?: string, userId?
           select: { id: true },
         });
 
+        let savedId: string;
         if (existing) {
           await prisma.job.update({ where: { id: existing.id }, data: enriched });
+          savedId = existing.id;
           updated += 1;
         } else {
           const duplicateOfId = await findDuplicateOf(enriched);
-          await prisma.job.create({ data: { ...enriched, duplicateOfId } });
+          const createdJob = await prisma.job.create({ data: { ...enriched, duplicateOfId } });
+          savedId = createdJob.id;
           created += 1;
+        }
+
+        // Fill coordinates for distance filtering when the source didn't
+        // provide them (cached by label, so repeats are cheap).
+        if (enriched.latitude == null || enriched.longitude == null) {
+          const coords = await geocodeLocation(enriched.location ?? "").catch(() => null);
+          if (coords) {
+            await prisma.job.update({ where: { id: savedId }, data: { latitude: coords.lat, longitude: coords.lon } });
+          }
         }
       }
 

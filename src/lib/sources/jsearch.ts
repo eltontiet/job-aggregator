@@ -20,6 +20,8 @@ interface JSearchJob {
   job_employment_type?: string;
   job_min_salary?: number;
   job_max_salary?: number;
+  job_latitude?: number;
+  job_longitude?: number;
 }
 
 interface JSearchResponse {
@@ -155,6 +157,8 @@ export const jsearchSource: JobSource = {
               title: job.job_title,
               company: job.employer_name ?? "Unknown company",
               location: locationLabel,
+              latitude: Number.isFinite(job.job_latitude) ? job.job_latitude : undefined,
+              longitude: Number.isFinite(job.job_longitude) ? job.job_longitude : undefined,
               remote: Boolean(job.job_is_remote) || /remote/i.test(job.job_title) || /remote/i.test(locationLabel ?? ""),
               type: job.job_employment_type?.toLowerCase() || undefined,
               description,

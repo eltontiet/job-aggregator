@@ -71,7 +71,7 @@ function isDuplicateOf(candidate, existing) {
 // --- backfill ---
 const jobs = await prisma.job.findMany({
   orderBy: { createdAt: "asc" },
-  select: { id: true, title: true, company: true, location: true, url: true, level: true, titleKey: true, companyKey: true, duplicateOfId: true },
+  select: { id: true, title: true, company: true, location: true, latitude: true, longitude: true, url: true, level: true, titleKey: true, companyKey: true, duplicateOfId: true },
 });
 
 let updated = 0;
@@ -89,5 +89,79 @@ for (const job of jobs) {
   }
 }
 
-console.log(`Processed ${jobs.length} jobs: ${updated} updated, ${canonicals.length} canonical, ${jobs.length - canonicals.length} duplicates marked.`);
+// Geocode missing coordinates via Nominatim (Photon times out from our
+// Docker network — verified 2026-12-12; Nominatim policy is 1 req/s, so
+// fetches are sequential with a delay; results are cached in
+// GeocodedLocation and propagated to all rows sharing the label).
+function normalizeKey(label) {
+  return label.toLowerCase().replace(/\s+/g, " ").trim().replace(/[.]+$/, "");
+}
+const isGeocodable = (label) =>
+  label &&
+  label
+    .toLowerCase()
+    .replace(/\b(remote|worldwide|anywhere|hybrid|on-?site|onsite)\b/g, " ")
+    .replace(/[^a-zà-ÿ\s'-]/gi, " ")
+    .trim().length >= 2;
+
+const missingLabels = await prisma.job.groupBy({
+  by: ["location"],
+  where: { latitude: null, location: { not: null } },
+});
+const geocodable = missingLabels.map((r) => r.location).filter(isGeocodable);
+
+// 1) Propagate coordinates from rows that already have them (e.g. JSearch).
+const donorByLabel = new Map();
+for (const job of jobs) {
+  if (job.location && job.latitude != null && job.longitude != null && !donorByLabel.has(job.location)) {
+    donorByLabel.set(job.location, { lat: job.latitude, lon: job.longitude });
+  }
+}
+let propagatedLabels = 0;
+const remaining = [];
+for (const label of geocodable) {
+  const donor = donorByLabel.get(label);
+  if (donor) {
+    propagatedLabels++;
+    await prisma.job.updateMany({ where: { location: label, latitude: null }, data: { latitude: donor.lat, longitude: donor.lon } });
+  } else {
+    remaining.push(label);
+  }
+}
+
+// 2) Geocode the rest sequentially via Nominatim (1 req/s), with cache.
+let geocodedLabels = 0;
+for (const label of remaining) {
+  const key = normalizeKey(label);
+  const cached = await prisma.geocodedLocation.findUnique({ where: { key } });
+  let coords = cached?.found ? { lat: cached.latitude, lon: cached.longitude } : null;
+  if (!cached) {
+    try {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(label)}`, {
+        headers: { "User-Agent": "job-aggregator/0.1 (+personal job search)" },
+      });
+      if (res.ok) {
+        const results = await res.json();
+        const first = results?.[0];
+        if (first?.lat && first?.lon) coords = { lat: parseFloat(first.lat), lon: parseFloat(first.lon) };
+        await prisma.geocodedLocation.upsert({
+          where: { key },
+          update: { latitude: coords?.lat ?? 0, longitude: coords?.lon ?? 0, found: coords !== null },
+          create: { key, label, latitude: coords?.lat ?? 0, longitude: coords?.lon ?? 0, found: coords !== null },
+        });
+      }
+    } catch {
+      // Transient failure: leave uncached for a later retry.
+    }
+    await new Promise((r) => setTimeout(r, 1100));
+  }
+  if (!coords) continue;
+  geocodedLabels++;
+  await prisma.job.updateMany({
+    where: { location: label, latitude: null },
+    data: { latitude: coords.lat, longitude: coords.lon },
+  });
+}
+
+console.log(`Processed ${jobs.length} jobs: ${updated} updated, ${canonicals.length} canonical, ${jobs.length - canonicals.length} duplicates marked. Coordinates: propagated ${propagatedLabels} labels, geocoded ${geocodedLabels}/${remaining.length} remaining distinct locations.`);
 await prisma.$disconnect();
