@@ -179,9 +179,17 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
 
       <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-stone-200">
         <h2 className="text-lg font-semibold">Job description</h2>
-        <p className="mt-3 whitespace-pre-wrap text-sm leading-relaxed text-stone-700">
-          {job.description || "No description provided by the source. Open the original posting for details."}
-        </p>
+        {job.description ? (
+          <div className="mt-3 text-sm leading-relaxed text-stone-700">
+            {job.description.split(/\n{2,}/).map((paragraph, i) => (
+              <p key={i} className="mb-4 whitespace-pre-wrap last:mb-0">
+                {paragraph}
+              </p>
+            ))}
+          </div>
+        ) : (
+          <p className="mt-3 text-sm text-stone-700">No description provided by the source. Open the original posting for details.</p>
+        )}
       </section>
     </div>
   );

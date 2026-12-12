@@ -449,6 +449,17 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — Job description formatting fixed (user report).** Stored
+  descriptions had been flattened to single paragraphs (old stripHtml
+  collapsed all whitespace; 0/1062 had newlines) and double-encoded
+  Arbeitnow HTML (`&lt;p&gt;…`) survived as literal tags. → `htmlToText` in
+  sources/types.ts now preserves structure (block tags/<br> → breaks,
+  `<li>` → bullets, full entity decoding, run-in heading splitting) with a
+  second pass when decoded markup remains; job detail renders paragraphs.
+  Backfill script's plain-text repair gained the same HTML/entity handling
+  (two passes). Verified: 904+ descriptions with paragraph breaks, 799 with
+  bullets, 0 with tags/entities (was 64); RemoteOK/Arbeitnow/JSearch
+  re-ingested with the new formatter.
 - **2026-12-12 — Distance stages + nearest sort (user's request).** User
   preferred distance stages (20/50/100/250 km) over plain alphabetic sort.
   → Jobs gain latitude/longitude (JSearch-native, else cached Nominatim

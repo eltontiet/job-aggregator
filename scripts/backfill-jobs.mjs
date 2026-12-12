@@ -68,23 +68,88 @@ function isDuplicateOf(candidate, existing) {
   return jaccard(new Set(candidate.companyKey.split(" ")), new Set(existing.companyKey.split(" "))) >= 0.6;
 }
 
+// Repair stored descriptions that were flattened to one paragraph by the
+// old stripHtml: split inline bullets onto their own lines, give run-in
+// section headings their own paragraph, normalise whitespace. Mirrors the
+// plain-text half of htmlToText in src/lib/sources/types.ts.
+const SECTION_HEADINGS = [
+  "Key Responsibilities", "Responsibilities", "Requirements", "Qualifications",
+  "What you'll do", "What you bring", "What you'll bring", "About the role",
+  "About us", "About the team", "The role", "The opportunity", "Our team",
+  "Who you are", "What we offer", "Why join us", "Benefits", "Perks",
+  "Skills required", "Job description",
+];
+function escapeRegExp(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+function convertHtmlOnce(input) {
+  let t = input
+    .replace(/\r\n?/g, "\n")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/li\s*>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "\n• ")
+    .replace(/<\/(p|div|section|article|tr|h[1-6]|blockquote|ul|ol)\s*>/gi, "\n")
+    .replace(/<(p|div|section|article|h[1-6]|blockquote|ul|ol)[^>]*>/gi, "\n")
+    .replace(/<[^>]+>/g, "");
+  t = t
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => String.fromCodePoint(parseInt(dec, 10)))
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&hellip;/gi, "…")
+    .replace(/&mdash;/gi, "—")
+    .replace(/&ndash;/gi, "–")
+    .replace(/&lsquo;/gi, "‘")
+    .replace(/&rsquo;/gi, "’")
+    .replace(/&ldquo;/gi, "“")
+    .replace(/&rdquo;/gi, "”")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
+  return t;
+}
+function reformatPlainText(text) {
+  if (!text) return text;
+  // Two passes handle double-encoded markup (&lt;p&gt;...) like the TS formatter.
+  let t = convertHtmlOnce(convertHtmlOnce(text));
+  t = t.replace(/[ \t]*•[ \t]*/g, "\n• ");
+  for (const heading of SECTION_HEADINGS) {
+    const pattern = new RegExp(`(^|\\s)(${escapeRegExp(heading)})(\\s*:)?(?=\\s+[A-Z0-9])`, "g");
+    t = t.replace(pattern, (_m, before, term, colon) => `${before}\n\n${term}${colon ?? ""}`);
+  }
+  const lines = [];
+  for (const rawLine of t.split("\n")) {
+    const line = rawLine.replace(/[ \t\u00A0]+/g, " ").trim();
+    if (line === "") {
+      if (lines.length > 0 && lines[lines.length - 1] !== "") lines.push("");
+    } else {
+      lines.push(line);
+    }
+  }
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines.join("\n");
+}
+
 // --- backfill ---
 const jobs = await prisma.job.findMany({
   orderBy: { createdAt: "asc" },
-  select: { id: true, title: true, company: true, location: true, latitude: true, longitude: true, url: true, level: true, titleKey: true, companyKey: true, duplicateOfId: true },
+  select: { id: true, title: true, company: true, location: true, latitude: true, longitude: true, url: true, description: true, level: true, titleKey: true, companyKey: true, duplicateOfId: true },
 });
 
 let updated = 0;
 const canonicals = [];
 
 for (const job of jobs) {
-  const enriched = { ...job, level: detectLevel(job.title), titleKey: titleKeyOf(job.title), companyKey: companyKeyOf(job.company) };
+  const enriched = { ...job, description: reformatPlainText(job.description ?? ""), level: detectLevel(job.title), titleKey: titleKeyOf(job.title), companyKey: companyKeyOf(job.company) };
   const canonical = canonicals.find((c) => isDuplicateOf(enriched, c)) ?? null;
   const duplicateOfId = canonical ? canonical.id : null;
   if (!canonical) canonicals.push(enriched);
 
-  if (job.level !== enriched.level || job.titleKey !== enriched.titleKey || job.companyKey !== enriched.companyKey || job.duplicateOfId !== duplicateOfId) {
-    await prisma.job.update({ where: { id: job.id }, data: { level: enriched.level, titleKey: enriched.titleKey, companyKey: enriched.companyKey, duplicateOfId } });
+  if (job.level !== enriched.level || job.titleKey !== enriched.titleKey || job.companyKey !== enriched.companyKey || job.duplicateOfId !== duplicateOfId || job.description !== enriched.description) {
+    await prisma.job.update({ where: { id: job.id }, data: { description: enriched.description, level: enriched.level, titleKey: enriched.titleKey, companyKey: enriched.companyKey, duplicateOfId } });
     updated++;
   }
 }
