@@ -101,7 +101,8 @@ src/lib/sources/              ingestion adapters (NormalizedJob) — add new boa
   serpapi.ts                  Google Jobs via SerpApi: aggregates LinkedIn/Indeed/
                               Glassdoor reliably; needs a free SERPAPI_KEY in .env
   adzuna.ts                   Adzuna API, default market Canada (ADZUNA_COUNTRY
-                              override); needs free ADZUNA_APP_ID/ADZUNA_APP_KEY in .env
+                              override); needs ADZUNA_APP_ID/ADZUNA_APP_KEY in .env
+                              (no free calls available — dormant unless keys set)
 src/lib/ingest.ts             fetch → upsert (dedup on source+externalId) → log run
 src/lib/skills.ts             skill vocabulary + extractSkills()
 src/lib/matching.ts           rule-based match scoring → MatchReport
@@ -131,7 +132,9 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
    datacenter IPs), which is why the SerpApi Google Jobs source exists as the
    reliable route to those portals. Still possible: Adzuna, USAJobs, company
    Greenhouse/Lever boards (implement `JobSource`, register in `index.ts`).
-   The Adzuna adapter (Canada by default) is also in, pending a free key in `.env`.
+   The Adzuna adapter (Canada by default) is also in but dormant — no free API
+   calls exist per the owner's check, so a genuinely-free replacement (JSearch
+   `country=ca` free tier / Himalayas) is being evaluated.
 5. **Scheduled ingestion inside the app** + alerts ("3 new jobs ≥80% match").
 6. **Smarter recommendations**: embedding-based matching (`pgvector`), salary/location filters,
    saved searches (the `SearchProfile` model is already there).

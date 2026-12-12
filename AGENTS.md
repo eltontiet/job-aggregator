@@ -18,6 +18,12 @@ don't wait to be asked again:
 4. Keep this file accurate and lean: prune stale facts, fix anything the
    codebase has outgrown. `README.md` is the human-facing doc; this file is
    the agent-facing source of truth for context and working conventions.
+5. **Push back when something doesn't make sense (user, 2026-12-12).** If a
+   request contradicts a previous decision, constraint, or verified finding
+   recorded here (or if the user states a fact that contradicts repo docs),
+   say so explicitly — name the conflicting decision and why it matters,
+   propose the better-fitting alternative, and let the user choose. Don't
+   silently comply or silently dismiss; surface the tension first.
 
 ---
 
@@ -315,8 +321,10 @@ Gotchas learned the hard way:
   support `location=` (and `source=`) filters, verified live (`location=Berlin`).
 - **Adzuna Canada adapter (2026-12-11)**: implemented (official API, `ca`
   default); build passes and the missing-key failure path is verified live.
-  Live fetch test pending the user's free ADZUNA_APP_ID/ADZUNA_APP_KEY in
-  `.env` (Compose passthrough already wired).
+  Live fetch test pending ADZUNA_APP_ID/ADZUNA_APP_KEY in `.env` (Compose
+  passthrough already wired) — but on 2026-12-12 the user reported Adzuna
+  has no free API calls, so this adapter is dormant pending the free-source
+  replacement decision (see log).
 - **PDF resume upload (2026-12-11)**: `POST /api/resumes` accepts multipart
   PDF/TXT (unpdf extraction verified live: generated test PDF → 15 skills;
   TXT upload and unsupported-type 400 also verified; test resumes cleaned up).
@@ -366,13 +374,19 @@ Gotchas learned the hard way:
    usually bot-blocked; SerpApi Google Jobs is the reliable route — needs the
    user's free `SERPAPI_KEY`). Still possible: Adzuna, USAJobs, employer
    Greenhouse/Lever boards (some need API keys — ask user). Canadian
-   shortlist (researched 2026-12-11): **Adzuna CA** is the top add — official
-   API, country code `ca`/CAD, free self-serve app_id/app_key, `where`
-   location param (developer.adzuna.com). Next: Jooble CA (free key on
-   request, reported 500-request lifetime cap), Talent.com publisher API
-   (partner-gated). Job Bank open data is a monthly ~52 MB UTF-16 TSV
-   (~59k postings, ~1 month lag, no apply URLs/descriptions) — poor fit for
-   live job discovery. Eluta/Jobillico/Workopolis/Indeed.ca etc. have no
+   shortlist (researched 2026-12-11, corrected 2026-12-12): **Adzuna CA**
+   adapter was added, but the user reports Adzuna has no free API calls —
+   treat earlier "free tier" blog claims as unreliable; adapter stays dormant
+   unless keys are ever set. Free alternatives researched 2026-12-12:
+   **JSearch** (`country=ca` explicitly supported; RapidAPI Basic verified
+   $0 = 200 req/mo hard cap on the official pricing page) is the top Canada
+   pick despite overlapping SerpApi's Google-Jobs index; **Himalayas** is
+   genuinely free/no-key (remote roles incl. Canada-eligible, attribution
+   required); **Careerjet** CA publisher API is free-keyed but its terms
+   expect live visitor searches, conflicting with our store-and-match model;
+   Jooble CA free key reportedly caps at 500 requests *lifetime*. Job Bank
+   open data remains a poor fit (monthly ~52 MB TSV, ~1 month lag, no apply
+   URLs/descriptions). Eluta/Jobillico/Workopolis/Indeed.ca etc. have no
    public API.
 5. **In-app scheduling + alerts** ("N new jobs ≥80% match"), and email/webhook notifications if wanted.
 6. **Smarter recommendations**: embeddings/`pgvector`, salary/location filters, saved searches (`SearchProfile` exists).
@@ -384,6 +398,21 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — Pushback standing instruction + Adzuna "free" correction +
+  free-source research.** User: (a) Adzuna has no free API calls — find a free
+  one; (b) agents must push back when a request conflicts with previous
+  decisions so the user can see it. → Added pushback rule to the standing
+  instruction (item 5). Corrected our docs: the Adzuna adapter remains but is
+  dormant (earlier secondary sources claiming a free tier were wrong/
+  misleading — user firsthand report wins). Researched free Canada-capable
+  options against official pricing/docs: **JSearch** (RapidAPI Basic verified
+  $0/200 req/mo hard cap; `country=ca` explicitly supported — recommended,
+  though it overlaps SerpApi's Google-Jobs index with a separate quota pool),
+  **Himalayas** (free, no key, remote incl. Canada-eligible), **Careerjet**
+  (free publisher key, en_CA — but live-visitor-search terms conflict with
+  our DB-storage model), **Jooble** (free key, reported 500 lifetime cap —
+  conflicts with sustainable fetching). Job Bank pushback stands (free but
+  monthly/stale/no apply links). Replacement choice put to the user.
 - **2026-12-11 — Adzuna Canada source added at user's choice.** User picked
   "Add Adzuna Canada" from the research shortlist. → Implemented `adzuna.ts`
   (official API; `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` required, `ADZUNA_COUNTRY`
