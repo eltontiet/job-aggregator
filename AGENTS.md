@@ -231,6 +231,12 @@ Gotchas learned the hard way:
 - **Docker Desktop on the Windows dev machine may not be running.** If
   `docker ps` fails to connect to the pipe, start
   `C:\Program Files\Docker\Docker\Docker Desktop.exe` and wait for the engine.
+- **Deleting a user cascades to their personal rows.** If a throwaway test
+  account was the *first* registered user, it will have claimed legacy
+  `userId = null` rows (incl. the owner's real resume) — `UPDATE ... SET
+  "userId"=NULL` for those rows *before* deleting the user, or they are
+  cascade-deleted. (Learned 2026-12-12 the hard way; recovered from session
+  output and restored.)
 - **`docker compose` fails to parse `.env`** (e.g. "unexpected character # in
   variable name"): a stray-text first line got prepended when editing `.env`
   by hand. Inspect masked (`ForEach-Object` replacing values) and fix line 1.
@@ -325,8 +331,14 @@ Gotchas learned the hard way:
   choice — no free calls). Official RapidAPI Basic tier is $0/200 req/mo;
   `country=ca` default, place appended to query text, direct apply links
   preferred, sources `jsearch-{publisher}`. Build passes; missing-key path
-  verified live (`adzuna` now returns "Unknown source"). Live fetch test
-  pending user's free RAPIDAPI_KEY in `.env`.
+  verified live (`adzuna` now returns "Unknown source"). Live tests after
+  the user added a key: Toronto, Canada → 20 fetched (Liberty Mutual Canada,
+  Randstad Canada, RBC samples); saved-location fallback (Austin, TX)
+  verified; Berlin returned 0 jobs from JSearch (English query/de market).
+  Country is derived from the effective location via `lib/country.ts`
+  (Intl region names + CA provinces/US states/aliases), no env setting;
+  RapidAPI sunset `/search` ("Endpoint does not exist") — adapter uses
+  `/search-v2` (`data.jobs` envelope), verified live.
 - **PDF resume upload (2026-12-11)**: `POST /api/resumes` accepts multipart
   PDF/TXT (unpdf extraction verified live: generated test PDF → 15 skills;
   TXT upload and unsupported-type 400 also verified; test resumes cleaned up).
@@ -400,6 +412,22 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — JSearch country derived from user location (user request,
+  key added).** User added RAPIDAPI_KEY and asked that country come from the
+  user's location, not an env value, before testing. → Added
+  `src/lib/country.ts` (Intl region names + aliases + CA provinces/US states);
+  JSearch now derives `country` from the effective (explicit or saved)
+  location, falling back to `ca`; removed `JSEARCH_COUNTRY` env. Testing
+  found RapidAPI sunset `/search` (404 "Endpoint '/search' does not exist") —
+  migrated adapter to `/search-v2` (`data.jobs` envelope), verified live:
+  Toronto → 20 jobs (Liberty Mutual Canada, Randstad Canada, RBC samples),
+  saved Austin, TX fallback → 20, Berlin → 0 (de market/English query).
+  **Incident:** cleanup of an earlier temp test user cascade-deleted the
+  owner's real resume (that account had claimed it as first user). Recovered
+  the full text from saved session output, repaired encoding, restored via
+  API (same 17 skills), reseeded the sample, and documented the gotcha in §5.
+  No test users remain; both resumes are unclaimed for the owner's first
+  real registration.
 - **2026-12-12 — JSearch Canada added; Adzuna removed (user's choices).**
   User chose "JSearch Canada" and "Remove it" (Adzuna). → Implemented
   `jsearch.ts` (RapidAPI Google Jobs; `country=ca` default, place-in-query,

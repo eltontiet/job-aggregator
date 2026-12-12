@@ -1,3 +1,4 @@
+import { countryFromLocation } from "../country";
 import { extractSkills } from "../skills";
 import { getSearchQueries } from "./html";
 import { stripHtml, toDate, type JobSource, type NormalizedJob } from "./types";
@@ -23,7 +24,8 @@ interface JSearchJob {
 
 interface JSearchResponse {
   status?: string;
-  data?: JSearchJob[];
+  // /search-v2 envelope: { data: { jobs: [...] } } (legacy /search: data: [...]).
+  data?: JSearchJob[] | { jobs?: JSearchJob[] };
   message?: string;
 }
 
@@ -49,7 +51,9 @@ const CURRENCY_BY_COUNTRY: Record<string, string> = {
  * explicit `country` code — default `ca` — plus the place in the query text.
  *
  * Requires a free RapidAPI key in RAPIDAPI_KEY after subscribing to the
- * JSearch Basic plan. Optional JSEARCH_COUNTRY overrides the market.
+ * JSearch Basic plan. The search country is derived from the user's
+ * effective location (see lib/country.ts) — no static env setting; when no
+ * location is known it falls back to "ca" (Canada-first by design).
  * Each query costs 1 request credit per page (we fetch 1 page = 10 jobs),
  * so the default 2 queries cost 2 credits per fetch — far under the cap.
  * Postings keep their originating portal in the source name
@@ -66,22 +70,23 @@ export const jsearchSource: JobSource = {
       );
     }
 
-    const country = (process.env.JSEARCH_COUNTRY || "ca").toLowerCase();
+    const country = countryFromLocation(location) ?? "ca";
     const jobs: NormalizedJob[] = [];
     const seen = new Set<string>();
 
     for (const query of getSearchQueries()) {
       const place = location ?? (country === "ca" ? "Canada" : undefined);
       const fullQuery = place ? `${query} in ${place}` : query;
+      // NOTE: RapidAPI sunset the legacy /search endpoint (returns
+      // "Endpoint '/search' does not exist"); /search-v2 is current
+      // (cursor pagination — first page needs no cursor).
       const params = new URLSearchParams({
         query: fullQuery,
-        page: "1",
         num_pages: "1",
         country,
-        language: "en",
       });
 
-      const response = await fetch(`https://jsearch.p.rapidapi.com/search?${params}`, {
+      const response = await fetch(`https://jsearch.p.rapidapi.com/search-v2?${params}`, {
         headers: {
           "X-RapidAPI-Key": apiKey,
           "X-RapidAPI-Host": "jsearch.p.rapidapi.com",
@@ -100,7 +105,8 @@ export const jsearchSource: JobSource = {
         throw new Error(`JSearch error: ${payload.message ?? payload.status}`);
       }
 
-      for (const job of payload.data ?? []) {
+      const jobList = Array.isArray(payload.data) ? payload.data : payload.data?.jobs ?? [];
+      for (const job of jobList) {
         if (!job.job_id || !job.job_title) continue;
         const url = job.job_apply_link || job.job_google_link;
         if (!url) continue;

@@ -28,7 +28,6 @@ services:
       # SERPAPI_KEY enables the Google Jobs source (LinkedIn/Indeed/Glassdoor).
       SERPAPI_KEY: ${SERPAPI_KEY:-}
       RAPIDAPI_KEY: ${RAPIDAPI_KEY:-}
-      JSEARCH_COUNTRY: ${JSEARCH_COUNTRY:-ca}
       JOB_SEARCH_KEYWORDS: ${JOB_SEARCH_KEYWORDS:-}
     ports:
       - "${APP_PORT:-3000}:3000"
