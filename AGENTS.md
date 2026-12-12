@@ -82,6 +82,8 @@ src/
       glassdoor.ts     Glassdoor direct HTML scraper (best-effort; usually 403 bot-wall)
       serpapi.ts       Google Jobs via SerpApi — aggregates LinkedIn/Indeed/Glassdoor;
                        needs SERPAPI_KEY env, sources named google-linkedin etc.
+      adzuna.ts        Adzuna API (default country ca, ADZUNA_COUNTRY override);
+                       needs ADZUNA_APP_ID/ADZUNA_APP_KEY env, sources adzuna-ca etc.
       html.ts          Shared portal helpers: headers, fetchHtml, clean/decode, salary,
                        segmentBy, getSearchQueries() (JOB_SEARCH_KEYWORDS env)
       index.ts         SOURCES registry — register new adapters here
@@ -259,6 +261,10 @@ Gotchas learned the hard way:
   google-indeed, 0 google-glassdoor in the default queries, 14 other portals;
   dedup re-run clean; URLs prefer direct apply links). Jobs page + `/api/jobs`
   support `location=` (and `source=`) filters, verified live (`location=Berlin`).
+- **Adzuna Canada adapter (2026-12-11)**: implemented (official API, `ca`
+  default); build passes and the missing-key failure path is verified live.
+  Live fetch test pending the user's free ADZUNA_APP_ID/ADZUNA_APP_KEY in
+  `.env` (Compose passthrough already wired).
 - **PDF resume upload (2026-12-11)**: `POST /api/resumes` accepts multipart
   PDF/TXT (unpdf extraction verified live: generated test PDF → 15 skills;
   TXT upload and unsupported-type 400 also verified; test resumes cleaned up).
@@ -313,6 +319,14 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-11 — Adzuna Canada source added at user's choice.** User picked
+  "Add Adzuna Canada" from the research shortlist. → Implemented `adzuna.ts`
+  (official API; `ADZUNA_APP_ID`/`ADZUNA_APP_KEY` required, `ADZUNA_COUNTRY`
+  defaults to `ca`; user's saved location passed as `where`; sources stored
+  as `adzuna-{country}`; snippets only on the free tier). Added env to
+  `.env.example` and Compose passthrough. Verified: Docker build passes,
+  health OK, missing-key ingest fails gracefully with a clear logged message.
+  Live test pending the user registering a free key and adding it to `.env`.
 - **2026-12-11 — Canadian portal research at user's request (no code changed).**
   User asked for job portals that work well for Canada. → Researched and
   ranked by (Canadian coverage × programmatic access): Adzuna CA first

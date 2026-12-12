@@ -1,3 +1,4 @@
+import { adzunaSource } from "./adzuna";
 import { arbeitnowSource } from "./arbeitnow";
 import { glassdoorSource } from "./glassdoor";
 import { indeedSource } from "./indeed";
@@ -23,6 +24,7 @@ export const SOURCES: JobSource[] = [
   indeedSource,
   glassdoorSource,
   serpApiGoogleJobsSource,
+  adzunaSource,
 ];
 
 export function getSource(id: string): JobSource | undefined {
