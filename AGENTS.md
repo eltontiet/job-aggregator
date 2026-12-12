@@ -334,7 +334,9 @@ Gotchas learned the hard way:
   verified live (`adzuna` now returns "Unknown source"). Live tests after
   the user added a key: Toronto, Canada → 20 fetched (Liberty Mutual Canada,
   Randstad Canada, RBC samples); saved-location fallback (Austin, TX)
-  verified; Berlin returned 0 jobs from JSearch (English query/de market).
+  verified; Berlin returned 0 jobs from JSearch (English query/de market);
+  Vancouver, Canada → 20 fetched, all Vancouver, BC samples (Apple, Clio,
+  Nutanix, Randstad Canada).
   Country is derived from the effective location via `lib/country.ts`
   (Intl region names + CA provinces/US states/aliases), no env setting;
   RapidAPI sunset `/search` ("Endpoint does not exist") — adapter uses
@@ -412,6 +414,14 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — Vancouver JSearch test at user's request.** User noted
+  keeping the first-user claim isn't important to them (they hold their own
+  resume copy); claim logic retained anyway as a harmless safeguard — test
+  accounts are still cleaned up by unclaiming legacy rows first. → Verified
+  `location="Vancouver, Canada"`: 20 fetched/created, samples all Vancouver,
+  BC (Apple Software Engineer ADX, Clio Front-End Infrastructure, Nutanix,
+  Randstad Canada, Swim Recruiting). Temp user deleted after unclaiming;
+  both resumes intact and unclaimed. (2 API credits used.)
 - **2026-12-12 — JSearch country derived from user location (user request,
   key added).** User added RAPIDAPI_KEY and asked that country come from the
   user's location, not an env value, before testing. → Added
