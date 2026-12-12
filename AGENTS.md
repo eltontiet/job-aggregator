@@ -99,8 +99,10 @@ src/
       glassdoor.ts     Glassdoor direct HTML scraper (best-effort; usually 403 bot-wall)
       serpapi.ts       Google Jobs via SerpApi — aggregates LinkedIn/Indeed/Glassdoor;
                        needs SERPAPI_KEY env, sources named google-linkedin etc.
-      adzuna.ts        Adzuna API (default country ca, ADZUNA_COUNTRY override);
-                       needs ADZUNA_APP_ID/ADZUNA_APP_KEY env, sources adzuna-ca etc.
+      jsearch.ts       JSearch via RapidAPI (Google Jobs; default country ca,
+                       JSEARCH_COUNTRY override); needs RAPIDAPI_KEY env,
+                       sources jsearch-linkedin etc. (Adzuna adapter removed
+                       2026-12-12 at user choice — no free calls)
       html.ts          Shared portal helpers: headers, fetchHtml, clean/decode, salary,
                        segmentBy, getSearchQueries() (JOB_SEARCH_KEYWORDS env)
       index.ts         SOURCES registry — register new adapters here
@@ -319,12 +321,12 @@ Gotchas learned the hard way:
   google-indeed, 0 google-glassdoor in the default queries, 14 other portals;
   dedup re-run clean; URLs prefer direct apply links). Jobs page + `/api/jobs`
   support `location=` (and `source=`) filters, verified live (`location=Berlin`).
-- **Adzuna Canada adapter (2026-12-11)**: implemented (official API, `ca`
-  default); build passes and the missing-key failure path is verified live.
-  Live fetch test pending ADZUNA_APP_ID/ADZUNA_APP_KEY in `.env` (Compose
-  passthrough already wired) — but on 2026-12-12 the user reported Adzuna
-  has no free API calls, so this adapter is dormant pending the free-source
-  replacement decision (see log).
+- **JSearch Canada source (2026-12-12)**: replaces Adzuna (removed at user
+  choice — no free calls). Official RapidAPI Basic tier is $0/200 req/mo;
+  `country=ca` default, place appended to query text, direct apply links
+  preferred, sources `jsearch-{publisher}`. Build passes; missing-key path
+  verified live (`adzuna` now returns "Unknown source"). Live fetch test
+  pending user's free RAPIDAPI_KEY in `.env`.
 - **PDF resume upload (2026-12-11)**: `POST /api/resumes` accepts multipart
   PDF/TXT (unpdf extraction verified live: generated test PDF → 15 skills;
   TXT upload and unsupported-type 400 also verified; test resumes cleaned up).
@@ -398,6 +400,16 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — JSearch Canada added; Adzuna removed (user's choices).**
+  User chose "JSearch Canada" and "Remove it" (Adzuna). → Implemented
+  `jsearch.ts` (RapidAPI Google Jobs; `country=ca` default, place-in-query,
+  `apply_options`-style direct links via `job_apply_link`, publisher-based
+  source names, 1 credit/query at 1 page), wired `RAPIDAPI_KEY`/
+  `JSEARCH_COUNTRY` through `.env.example` + Compose, and deleted the Adzuna
+  adapter/env/docs. Verified: build passes, missing-key ingest fails
+  gracefully with instructions, `source=adzuna` now returns "Unknown source";
+  temp test user deleted afterwards. Live Canada fetch test pending the user
+  subscribing to JSearch Basic (free) and adding RAPIDAPI_KEY to `.env`.
 - **2026-12-12 — Pushback standing instruction + Adzuna "free" correction +
   free-source research.** User: (a) Adzuna has no free API calls — find a free
   one; (b) agents must push back when a request conflicts with previous
