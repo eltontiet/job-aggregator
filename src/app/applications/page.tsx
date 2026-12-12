@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { MatchBadge } from "@/components/MatchBadge";
 import { StatusSelect } from "@/components/StatusSelect";
@@ -8,7 +10,11 @@ export const dynamic = "force-dynamic";
 const COLUMNS = ["saved", "applied", "interviewing", "offer", "rejected"] as const;
 
 export default async function ApplicationsPage() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+
   const applications = await prisma.application.findMany({
+    where: { userId: user.id },
     include: { job: true },
     orderBy: { updatedAt: "desc" },
   });

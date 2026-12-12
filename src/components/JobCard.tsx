@@ -14,6 +14,8 @@ export interface JobCardData {
   currency: string | null;
   tags: string[];
   source: string;
+  level?: string;
+  duplicateOfId?: string | null;
   createdAt: Date;
 }
 
@@ -55,6 +57,11 @@ export function JobCard({ job, matchScore }: { job: JobCardData; matchScore?: nu
       )}
       <div className="mt-3 flex items-center gap-4 text-xs text-stone-500">
         <span>via {job.source}</span>
+        {job.duplicateOfId && (
+          <span className="rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-800" title="Same posting also found on another source — see the canonical listing">
+            Duplicate posting
+          </span>
+        )}
         {salary && <span>{salary}</span>}
         <a href={job.url} target="_blank" rel="noreferrer" className="font-medium text-stone-900 hover:underline">
           View original posting ↗

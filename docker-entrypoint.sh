@@ -10,6 +10,6 @@ fi
 # Pre-1.0 workflow: push the Prisma schema to the DB on each start.
 # Swap this for `npx prisma migrate deploy` once the schema stabilises.
 echo "Applying database schema (prisma db push)..."
-npx prisma db push --skip-generate
+npx prisma db push --skip-generate --accept-data-loss
 
 exec npm start

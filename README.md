@@ -12,9 +12,11 @@ tracks your applications through a pipeline (saved → applied → interviewing 
 | Styling | **Tailwind CSS v4** | Fast, utility-first, no CSS build config to babysit |
 | Database | **PostgreSQL 16 + Prisma 6** | Relational model fits jobs/resumes/applications; full-text search and `pgvector` are available later without changing DB |
 | Deployment | **Docker Compose** | `app` + `db` on any VPS with 2 commands; the DB is never exposed to the internet |
+| Auth | **Custom email/password** | bcrypt(12) hashes, httpOnly session cookie (SHA-256-hashed tokens server-side), middleware gate; personal data scoped per user in every query |
 
-This is a *single-user* tool by design (it holds your resume). It has **no login
-yet** — see "Before exposing it publicly" below before putting it on a domain.
+Accounts are required: job postings are a shared catalog, but resumes,
+applications, cover letters and saved locations are private per user.
+(The first registered user claims any pre-existing sample/legacy data.)
 
 ## Quick start (Docker — recommended everywhere, incl. laptop)
 
@@ -23,7 +25,10 @@ cp .env.example .env          # then edit POSTGRES_PASSWORD
 docker compose up --build     # builds app, starts Postgres, applies schema
 ```
 
-Open http://localhost:3000, then:
+Open http://localhost:3000 — you'll be redirected to **`/login`**. Create an account at `/register` first
+(the first registered user claims any pre-existing sample/legacy data). Everything except login/register/health requires a session.
+
+Then:
 
 1. Optionally set your location on the dashboard (**Detect my location** via browser, IP suggestion, or manual entry) so portal fetches bias near you. Then click **Fetch latest jobs** (RemoteOK, Arbeitnow, LinkedIn, and — with `SERPAPI_KEY` set — Google Jobs aggregating LinkedIn/Indeed/Glassdoor), or seed samples:
    `docker compose run --rm app node prisma/seed.mjs`
@@ -54,15 +59,11 @@ Notes:
   }
   ```
   (Caddy fetches a Let's Encrypt cert automatically.)
-- **Scheduled fetching:** there's no login yet, so schedule ingestion *on the VPS itself*:
-  ```cron
-  0 8 * * *  curl -s -X POST localhost:3000/api/ingest >/dev/null
-  ```
-  (adjust the port if you changed `APP_PORT`).
+- **Scheduled fetching:** ingestion now requires an authenticated session, so the old unauthenticated cron curl returns 401. Use **Fetch latest jobs** in the UI; unattended scheduling needs a session cookie or a future API token (see roadmap).
 
-> ⚠️ **Before exposing it publicly:** add authentication first (the app holds your
-> resume and has no login), and/or bind the app port to localhost behind your
-> reverse proxy. "Add login" is item #1 on the roadmap below — just prompt for it.
+> Authentication is built in (see Stack table) — register your account before
+> sharing the URL, since registration is open to anyone who can reach the site.
+> Keep HTTPS on (cookies are `Secure` in production) and Postgres unpublished.
 
 ## Local development without Docker (optional)
 
@@ -84,6 +85,15 @@ npm run dev                 # http://localhost:3000
 prisma/schema.prisma          Job, Resume, Application, IngestionRun, SearchProfile
 prisma/seed.mjs               sample jobs + sample resume for an instant demo
 src/lib/db.ts                 Prisma singleton
+src/lib/auth.ts               bcrypt passwords + DB sessions (hashed tokens, httpOnly cookie)
+src/lib/cookie.ts             session cookie name (edge-safe)
+src/lib/level.ts              role-level detection (intern…executive) + filter options
+src/lib/dedup.ts              cross-source duplicate detection (title/company keys)
+src/lib/resumeAdvice.ts       rule-based resume improvement suggestions
+src/lib/coverLetter.ts        placeholder + matched-skills cover-letter tailoring
+src/lib/extract.ts            shared PDF/TXT upload text extraction (unpdf)
+src/middleware.ts             login gate (cookie presence; real validation in lib/auth.ts)
+scripts/backfill-jobs.mjs     backfill level/dedup keys on existing postings
 src/lib/sources/              ingestion adapters (NormalizedJob) — add new boards here
   remoteok.ts, arbeitnow.ts   working keyless sources
   linkedin.ts                 LinkedIn public guest search (+ JSON-LD descriptions)
@@ -110,7 +120,8 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 
 ## Roadmap — good next prompts
 
-1. **Authentication** (e.g. single-user password / Auth.js) before public exposure.
+1. **Auth hardening**: password reset / email verification, login rate-limiting,
+   and API tokens (so ingestion can be scheduled unattended again). Core login is in.
 2. **Resume upload**: PDF/TXT upload with server-side text extraction is in
    (max 10 MB; scanned/image-only PDFs fall back to paste). Still possible: DOCX and OCR.
 3. **LLM tailoring**: per-job suggestions (bullet rewrites, keywords to add) via an
@@ -131,9 +142,11 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 | Endpoint | Description |
 | --- | --- |
 | `GET /api/health` | liveness + DB check |
-| `GET /api/jobs?q=&location=&source=&remote=true&limit=` | jobs with match vs latest resume (Jobs page has location/source filter inputs) |
+| `POST /api/auth/register\|login\|logout`, `GET /api/auth/me` | accounts & sessions (all other APIs require a session) |
+| `GET /api/jobs?q=&location=&level=&source=&remote=true&duplicates=exclude\|include\|only&limit=` | jobs with match vs your latest resume; cross-source duplicates hidden by default (Jobs page has level/duplicates filters) |
 | `POST /api/ingest` `{source?, location?}` | fetch & upsert from all/one source, optionally biased to a location (falls back to the saved location) |
 | `GET/POST/DELETE /api/location` | get/set/clear your saved location label |
 | `GET /api/location/ip` | approximate location suggestion from the request IP (confirm in UI before use) |
 | `POST /api/resumes` `{name?, rawText}` or multipart `{file, name?}` | save resume (pasted text, or PDF/TXT upload with text extraction), auto-detect skills |
+| `POST /api/cover-letters` (JSON or multipart) / `POST /api/cover-letters/tailor` `{jobId}` | save a cover letter template; generate a per-job tailored draft |
 | `POST /api/applications` `{jobId}` / `PATCH /api/applications/:id` `{status}` | track & move applications |

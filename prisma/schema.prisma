@@ -7,6 +7,36 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+/// A registered user. Personal data (resumes, applications, cover letters,
+/// saved location) is scoped by userId; job postings are a shared catalog.
+model User {
+  id           String    @id @default(cuid())
+  email        String    @unique
+  name         String?
+  passwordHash String
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  sessions      Session[]
+  resumes       Resume[]
+  applications  Application[]
+  coverLetters  CoverLetter[]
+  searchProfiles SearchProfile[]
+}
+
+/// Server-side session. Only the SHA-256 hash of the cookie token is stored.
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
 /// A job posting aggregated from an external source
 /// (RemoteOK, Arbeitnow, a company ATS feed, manual entry, ...).
 model Job {
@@ -24,6 +54,19 @@ model Job {
   salaryMax   Int?
   currency    String?
   tags        String[]  @default([]) // skills/keywords supplied by the source
+
+  // Role level detected from the title: intern | junior | mid | senior |
+  // lead | staff | principal | executive | unknown (see src/lib/level.ts)
+  level       String    @default("unknown")
+  // Normalised keys for cross-source duplicate detection (see src/lib/dedup.ts)
+  titleKey    String    @default("")
+  companyKey  String    @default("")
+  // Set when this posting duplicates an earlier one (the canonical posting);
+  // duplicates are hidden by default but remain visible via filters/audit.
+  duplicateOfId String?
+  duplicateOf   Job?    @relation("JobDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates    Job[]   @relation("JobDuplicates")
+
   postedAt    DateTime?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
@@ -32,24 +75,49 @@ model Job {
 
   @@unique([source, externalId])
   @@index([createdAt(sort: Desc)])
+  @@index([level])
+  @@index([titleKey, companyKey])
+  @@index([duplicateOfId])
 }
 
-/// A version of your resume. `rawText` holds the extracted plain text;
+/// A version of a user's resume. `rawText` holds the extracted plain text;
 /// `skills` is the list detected from it (see src/lib/skills.ts).
+/// userId is nullable only so pre-auth legacy rows can be claimed by the
+/// first registered user; all queries scope by userId.
 model Resume {
   id        String   @id @default(cuid())
+  userId    String?
   name      String   @default("My Resume")
   rawText   String
   skills    String[] @default([])
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
+  user         User?         @relation(fields: [userId], references: [id], onDelete: Cascade)
   applications Application[]
+
+  @@index([userId])
+}
+
+/// A your cover letter template, uploaded as PDF/TXT or pasted text and
+/// tailored per job posting (see src/lib/coverLetter.ts).
+model CoverLetter {
+  id        String   @id @default(cuid())
+  userId    String?
+  name      String   @default("My Cover Letter")
+  rawText   String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 /// Your tracking entry for a job: saved -> applied -> interviewing -> ...
 model Application {
   id           String   @id @default(cuid())
+  userId       String?
   jobId        String
   resumeId     String?
   status       String   @default("saved") // saved | applied | interviewing | offer | rejected
@@ -59,10 +127,13 @@ model Application {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
+  user   User?   @relation(fields: [userId], references: [id], onDelete: Cascade)
   job    Job     @relation(fields: [jobId], references: [id], onDelete: Cascade)
   resume Resume? @relation(fields: [resumeId], references: [id], onDelete: SetNull)
 
+  @@unique([userId, jobId])
   @@index([status])
+  @@index([userId])
 }
 
 /// A log of each ingestion run, so the dashboard can show freshness
@@ -77,13 +148,19 @@ model IngestionRun {
   createdAt DateTime @default(now())
 }
 
-/// Saved search preferences, used to rank / filter recommendations.
+/// Saved search preferences (incl. the user's saved location label),
+/// used to rank / filter recommendations.
 model SearchProfile {
   id        String   @id @default(cuid())
+  userId    String?
   name      String   @default("Default")
   keywords  String[] @default([])
   locations String[] @default([])
   remoteOnly Boolean @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }

@@ -1,4 +1,6 @@
 import { prisma } from "./db";
+import { companyKeyOf, findDuplicateOf, titleKeyOf } from "./dedup";
+import { detectLevel } from "./level";
 import { getSource, SOURCES } from "./sources";
 
 export interface IngestResult {
@@ -14,12 +16,21 @@ export interface IngestResult {
 /** Fetch jobs from one source (or all sources) and upsert them, de-duplicated
  *  on (source, externalId). Every run is logged to IngestionRun.
  *  `location` (e.g. "Berlin, Germany") biases portal searches; when omitted
- *  it falls back to the saved default SearchProfile location, if any. */
-export async function runIngestion(sourceId?: string, location?: string): Promise<IngestResult[]> {
+ *  it falls back to the requesting user's saved location, if any.
+ *  New postings that duplicate an earlier cross-source posting are marked
+ *  with duplicateOfId instead of competing with the canonical listing. */
+export async function runIngestion(sourceId?: string, location?: string, userId?: string): Promise<IngestResult[]> {
   const effectiveLocation =
     location?.trim() ||
-    (await prisma.searchProfile.findFirst({ orderBy: { createdAt: "asc" }, select: { locations: true } }))?.locations[0] ||
+    (userId
+      ? (await prisma.searchProfile.findFirst({
+          where: { userId },
+          orderBy: { createdAt: "asc" },
+          select: { locations: true },
+        }))?.locations[0]
+      : undefined) ||
     undefined;
+
   const sources = sourceId ? SOURCES.filter((s) => s.id === sourceId) : SOURCES;
   if (sourceId && sources.length === 0) {
     return [{ source: sourceId, fetched: 0, created: 0, updated: 0, ok: false, message: "Unknown source" }];
@@ -34,17 +45,26 @@ export async function runIngestion(sourceId?: string, location?: string): Promis
       let updated = 0;
 
       for (const job of jobs) {
+        const enriched = {
+          ...job,
+          level: detectLevel(job.title),
+          titleKey: titleKeyOf(job.title),
+          companyKey: companyKeyOf(job.company),
+        };
+
         const existing = await prisma.job.findUnique({
           where: { source_externalId: { source: job.source, externalId: job.externalId } },
           select: { id: true },
         });
-        await prisma.job.upsert({
-          where: { source_externalId: { source: job.source, externalId: job.externalId } },
-          update: { ...job },
-          create: { ...job },
-        });
-        if (existing) updated += 1;
-        else created += 1;
+
+        if (existing) {
+          await prisma.job.update({ where: { id: existing.id }, data: enriched });
+          updated += 1;
+        } else {
+          const duplicateOfId = await findDuplicateOf(enriched);
+          await prisma.job.create({ data: { ...enriched, duplicateOfId } });
+          created += 1;
+        }
       }
 
       await prisma.ingestionRun.create({

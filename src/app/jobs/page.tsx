@@ -1,4 +1,7 @@
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { LEVEL_FILTERS } from "@/lib/level";
 import { scoreJobAgainstResume } from "@/lib/matching";
 import { JobCard } from "@/components/JobCard";
 import { IngestButton } from "@/components/IngestButton";
@@ -8,9 +11,12 @@ export const dynamic = "force-dynamic";
 export default async function JobsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; location?: string; source?: string; remote?: string; sort?: string }>;
+  searchParams: Promise<{ q?: string; location?: string; source?: string; level?: string; duplicates?: string; remote?: string; sort?: string }>;
 }) {
-  const { q, location, source, remote, sort } = await searchParams;
+  const { q, location, source, level, duplicates, remote, sort } = await searchParams;
+
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
 
   const [locationRows, sourceRows] = await Promise.all([
     prisma.job.findMany({
@@ -35,7 +41,13 @@ export default async function JobsPage({
             ],
           }
         : {}),
+      ...(duplicates === "only"
+        ? { duplicateOfId: { not: null } }
+        : duplicates === "include"
+          ? {}
+          : { duplicateOfId: null }),
       ...(location ? { location: { contains: location, mode: "insensitive" as const } } : {}),
+      ...(level ? { level } : {}),
       ...(source ? { source } : {}),
       ...(remote === "on" ? { remote: true } : {}),
     },
@@ -43,7 +55,7 @@ export default async function JobsPage({
     take: 200,
   });
 
-  const latestResume = await prisma.resume.findFirst({ orderBy: { createdAt: "desc" } });
+  const latestResume = await prisma.resume.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } });
 
   const scored = jobs.map((job) => ({ job, match: scoreJobAgainstResume(job, latestResume) }));
   if (sort === "match") {
@@ -106,6 +118,33 @@ export default async function JobsPage({
         <label className="flex items-center gap-2 pb-2 text-sm text-stone-700">
           <input type="checkbox" name="remote" defaultChecked={remote === "on"} className="h-4 w-4" />
           Remote only
+        </label>
+        <label className="text-sm font-medium text-stone-700">
+          Level
+          <select
+            name="level"
+            defaultValue={level ?? ""}
+            className="mt-1 block rounded border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
+          >
+            <option value="">Any level</option>
+            {LEVEL_FILTERS.map((l) => (
+              <option key={l.value} value={l.value}>
+                {l.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="text-sm font-medium text-stone-700">
+          Duplicates
+          <select
+            name="duplicates"
+            defaultValue={duplicates ?? ""}
+            className="mt-1 block rounded border border-stone-300 bg-white px-3 py-2 text-sm focus:border-stone-900 focus:outline-none"
+          >
+            <option value="">Hide duplicates</option>
+            <option value="include">Show duplicates too</option>
+            <option value="only">Duplicates only</option>
+          </select>
         </label>
         <label className="text-sm font-medium text-stone-700">
           Sort

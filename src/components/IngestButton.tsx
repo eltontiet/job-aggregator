@@ -21,6 +21,15 @@ export function IngestButton() {
       // Ignore corrupt storage; server fallback applies.
     }
 
+    if (!location) {
+      try {
+        const saved = (await (await fetch("/api/location")).json()) as { label?: string | null };
+        if (saved.label) location = saved.label;
+      } catch {
+        // Server fallback in runIngestion applies.
+      }
+    }
+
     try {
       const response = await fetch("/api/ingest", {
         method: "POST",

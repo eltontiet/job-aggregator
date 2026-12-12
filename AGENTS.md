@@ -23,8 +23,9 @@ don't wait to be asked again:
 
 ## 1. What this project is
 
-A **personal, single-user job-search web app** for the user (the only user —
-this is not a multi-tenant SaaS):
+A **personal job-search web app with multi-account login**: job postings are
+a shared catalog, but everything personal (resumes, applications, cover
+letters, saved location) is scoped to the owning user account:
 
 - **Aggregates job postings** from multiple external sources into one database.
 - **Scores each posting against the user's resume** and recommends what to
@@ -46,6 +47,7 @@ The app will be **deployed on the user's own VPS** (Linux, Docker).
 | Database | PostgreSQL 16 + Prisma 6 | Chosen over SQLite so full-text search / `pgvector` are available later without changing DB. |
 | Deployment | Docker Compose (`app` + `db`) | Primary way to run, locally and on the VPS. DB port is **not** published to the host. |
 | Matching (v1) | Rule-based keyword scoring | Deliberately simple/explainable; designed to be swapped/augmented by LLM or embeddings later without changing the `MatchReport` shape. |
+| Auth | Custom email/password (bcryptjs + DB sessions) | Chosen over NextAuth for full control with credentials/JWT-free server sessions; httpOnly cookie, SHA-256-hashed token at rest. Middleware is only a coarse gate — `getCurrentUser()` validates in every page/route. |
 
 Decisions made at scaffold time (2026-12-11) and their rationale:
 
@@ -58,8 +60,11 @@ Decisions made at scaffold time (2026-12-11) and their rationale:
 - **Schema applied with `prisma db push` in `docker-entrypoint.sh`** on every
   start — pragmatic pre-1.0; switch to `prisma migrate deploy` + committed
   migrations once the schema stabilises (roadmap item).
-- **No auth yet** (see §7 security posture). Single-user tool; latest resume
-  is always "the" resume for scoring.
+- **Auth (added 2026-12-11)**: email/password accounts; latest resume *per
+  user* drives that user's scoring. `userId` columns are nullable only as a
+  transition so pre-auth rows can be claimed by the first registered user —
+  all queries still scope strictly by `userId`; tighten to required after
+  the legacy claim has happened everywhere.
 
 ## 3. Repository map
 
@@ -70,6 +75,12 @@ prisma/
 src/
   lib/
     db.ts              PrismaClient singleton
+    auth.ts            bcrypt hashing + DB sessions (see §4); cookie.ts = cookie name (edge-safe)
+    extract.ts         shared PDF/TXT upload extraction (unpdf), UploadError
+    level.ts           detectLevel(title) + LEVEL_FILTERS for the Jobs UI
+    dedup.ts           titleKeyOf/companyKeyOf/isDuplicateOf/findDuplicateOf
+    resumeAdvice.ts    analyzeResume(resume, scoredJobs) -> prioritised suggestions
+    coverLetter.ts     tailorCoverLetter(template, job, match, resumeSkills?)
     skills.ts          Curated skill vocabulary (SKILLS) + extractSkills(text)
     matching.ts        scoreJobAgainstResume() -> MatchReport | null
     ingest.ts          runIngestion(sourceId?) -> upsert all fetched jobs, log IngestionRun
@@ -93,6 +104,10 @@ src/
     jobs/[id]/page.tsx Job detail + gap analysis + Save & track
     resume/page.tsx    Resume form + saved resumes + best matches
     applications/page.tsx  Pipeline board grouped by status
+    cover-letters/page.tsx Upload/paste forms + saved letters
+    login/page.tsx, register/page.tsx  Auth forms (components/AuthForm.tsx)
+  middleware.ts          Edge login gate (cookie presence only)
+  scripts/backfill-jobs.mjs  Backfill level/keys + mark duplicates on existing jobs
     api/health/route.ts          GET liveness + DB check
     api/jobs/route.ts            GET jobs (+ match vs latest resume)
     api/ingest/route.ts          POST {source?, location?} ingest one/all sources (maxDuration 300)
@@ -116,7 +131,10 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
 - `Application`: one per job; stores `matchScore` and `matchReport` (Json)
   captured at save time; `status` is a plain string, validated in the PATCH route.
 - `IngestionRun`: audit log of every fetch (source, fetched/created, ok, message).
-- `SearchProfile`: reserved for future saved-search/recommendation features; unused by UI so far.
+- `SearchProfile`: per-user; default profile's first `locations[0]` is the saved-location label used as ingestion fallback.
+- `User`/`Session`: accounts; only SHA-256 token hashes stored. First registered user claims all `userId = null` legacy rows.
+- `CoverLetter`: per-user template text (PDF/TXT upload or paste), tailored per job by `src/lib/coverLetter.ts`.
+- `Job.level` (detected at ingestion from title), `titleKey`/`companyKey` (dedup), `duplicateOfId` (null = canonical; duplicates hidden by default, never deleted).
 
 ## 4. How the core pieces work
 
@@ -155,6 +173,30 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
   (LLM/embeddings) — UI and `Application.matchReport` depend on it.
   Known quirk: jobs with no tags/description skills default those components
   to 0.5, so a tagless job can score ~50% with no listed gaps.
+- **Auth**: `src/lib/auth.ts` — bcrypt(12), random session token (only its
+  SHA-256 hash in DB, 30-day expiry), httpOnly/SameSite=Lax cookie (`Secure`
+  in production). `src/middleware.ts` only checks cookie *presence*;
+  every page/route calls `getCurrentUser()` and scopes queries by `userId`.
+  Ingestion is authenticated too, so its location fallback uses the *caller's*
+  profile. Registration is open to anyone who can reach the site.
+- **Duplicates**: at ingestion, new postings are checked via
+  `findDuplicateOf` (exact title/company keys, URL equality, or title
+  Jaccard ≥ 0.85 + company match, with location compatibility) and marked
+  `duplicateOfId` → earliest canonical posting. Listings exclude duplicates
+  by default; `?duplicates=include|only` (API + Jobs page) reveals them.
+  `scripts/backfill-jobs.mjs` applies level/keys/dedup to legacy rows
+  (its logic mirrors `level.ts`/`dedup.ts` — keep in sync).
+- **Level filter**: `detectLevel(title)` only (descriptions are too loose);
+  filter via Jobs page select or `/api/jobs?level=senior` etc.
+- **Resume advice**: rule-based `analyzeResume` on the Resume page —
+  quantified impact, weak phrasing, sections, contact, length, plus skills
+  missing across best-matching postings. No LLM involved.
+- **Cover letters**: template uploaded like a resume (shared `extract.ts`);
+  tailoring substitutes `{{company}}`/`{{title}}`/`{{hiringManager}}`/`{{skills}}`
+  and bracket placeholders, personalises generic greetings, and inserts a
+  paragraph naming skills the posting asks for that the resume evidences
+  (plus description skills evidenced by the resume). It never claims
+  missing skills — those are reported separately in the UI.
 
 ## 5. Running, developing, verifying
 
@@ -214,20 +256,27 @@ Gotchas learned the hard way:
   entrypoint `db push`).
 - Backups: DB is the `pgdata` volume; `docker compose exec db pg_dump -U jobagg jobagg > backup.sql`.
 - HTTPS: Caddy/Nginx reverse proxy to `localhost:3000` (sample Caddyfile in README).
-- Scheduled fetching (until in-app scheduling exists): VPS cron
-  `0 8 * * * curl -s -X POST localhost:3000/api/ingest >/dev/null`.
+- Scheduled fetching: ingestion requires a session (401 unauthenticated), so
+  the old cron curl no longer works — use the UI Fetch button until API-token
+  auth exists (roadmap). Register the first account promptly after deploying;
+  registration is open to anyone who can reach the site.
 
 ## 7. Security posture — important
 
-- **No authentication exists yet.** The app holds the user's resume and is
-  meant to be single-user. **Never advise exposing it publicly without auth**
-  (or localhost-bind + authenticated reverse proxy). Adding login is roadmap #1.
+- **Authentication exists** (email/password, bcrypt(12), server-side sessions
+  with hashed tokens, httpOnly cookies). Every personal-data query MUST scope
+  by `userId` from `getCurrentUser()` — never trust client-supplied user ids.
+  Job postings/ingestion runs are the shared catalog (global by design);
+  ingestion itself requires a session. Known gaps: no password reset/email
+  verification, no login rate-limiting, registration open to anyone who can
+  reach the URL — register your own account first on a fresh deploy.
 - Secrets live only in `.env` (gitignored — verify it's never committed).
   A local `.env` with the placeholder password from `.env.example` may exist
   on the dev machine; the VPS `.env` must have its own strong `POSTGRES_PASSWORD`.
 - Postgres stays unpublished (compose has no `db` ports) — keep it that way.
-- Outbound calls: only the ingestion sources (RemoteOK/Arbeitnow HTTPS GETs
-  with a descriptive User-Agent). No analytics/trackers.
+- Outbound calls: ingestion sources, SerpApi/Adzuna APIs, ipapi.co (IP
+  suggestion), and browser-side BigDataCloud reverse-geocoding. No
+  analytics/trackers. Stored resume/cover-letter text stays server-side.
 
 ## 8. Conventions in this codebase
 
@@ -239,6 +288,9 @@ Gotchas learned the hard way:
   call the API routes and `router.refresh()`.
 - **Tailwind styling**: stone/white palette, emerald = good match/apply,
   amber = warning/gaps. Solid colours only — no gradients.
+- **Per-user scoping is mandatory**: personal tables (Resume, Application,
+  CoverLetter, SearchProfile) always filter by the session user's id;
+  ownership checks return 404 (not 403) for other users' rows.
 - Keep the `MatchReport` and `NormalizedJob` shapes stable (see §4).
 - Git/GitHub: local repo initialised 2026-12-11 on branch `main`; pushed to the
   **public** GitHub repo `eltontiet/job-aggregator`
@@ -280,6 +332,18 @@ Gotchas learned the hard way:
   saved). LinkedIn location-param run hit HTTP 429 — bias unverified live.
   Browser geolocation permission flow itself is untested (needs a real
   browser); test saved location was deleted after verification.
+- **Auth + dedup + level + advice + cover letters (2026-12-11)**: verified
+  live with two throwaway accounts — unauthenticated API 401 / page redirect;
+  wrong password 401; resumes/location/applications fully isolated (user B
+  sees none of A's data, PATCH on A's application → 404); PDF upload per user;
+  cover-letter upload + tailoring works (placeholders replaced, greeting
+  personalised, matched-skills paragraph inserted where applicable, missing
+  skills reported but never claimed). Backfill over 449 existing jobs marked
+  2 real cross-source duplicates; `?duplicates=only` and `?level=senior`
+  verified. Resume advice section renders prioritised suggestions. Test
+  accounts/data removed afterwards; the owner's real pre-auth resume was
+  preserved unclaimed so their first real registration claims it (plus the
+  sample resume). Entrypoint `db push` now uses `--accept-data-loss`.
 - Scaffold **complete and verified**: production Docker build passes; health
   endpoint, all five pages, seed, live ingestion (100 RemoteOK + 300 Arbeitnow
   jobs at verification time, dedup confirmed on re-fetch), resume skill
@@ -292,7 +356,8 @@ Gotchas learned the hard way:
 
 ## 10. Roadmap / known gaps (prompted features, in suggested order)
 
-1. **Authentication** (single-user password or Auth.js) — before public exposure.
+1. **Auth hardening**: password reset/email verification, login rate-limiting,
+   optional invite-only registration, and API tokens for scheduled ingestion.
 2. **Resume upload**: PDF/TXT upload with server-side extraction (unpdf) is in.
    Still possible: DOCX support and OCR for scanned/image-only PDFs.
 3. **LLM tailoring**: per-job resume advice (bullet rewrites, keywords) via an
@@ -336,6 +401,22 @@ sections above to match._
   Eluta/Jobillico/Workopolis/Indeed.ca/ZipRecruiter.ca have no public API.
   Shortlist recorded in roadmap item 4. Implementation pending user's choice
   (Adzuna/Jooble need free keys registered by the user).
+- **2026-12-11 — Multi-user auth, dedup, level filter, resume advice, cover
+  letters (five features at user's request).** → (1) Login: bcrypt + DB
+  sessions, middleware gate, all personal data scoped per user, first user
+  claims legacy rows; ingestion authenticated (cron needs API token — roadmap).
+  (2) Duplicates: ingestion marks cross-source copies `duplicateOfId` →
+  earliest canonical (title/company keys + fuzzy/location rules); hidden by
+  default, auditable via `?duplicates=only/include` in UI+API; backfill
+  script for legacy rows (449 jobs → 2 marked). (3) Level: title-based
+  detection at ingestion + Jobs/API filter (intern…executive, unspecified).
+  (4) Resume advice: rule-based prioritised suggestions on the Resume page
+  (impact metrics, phrasing, sections, contact, length, missing target-job
+  skills). (5) Cover letters: PDF/TXT/paste upload (shared extractor),
+  per-job tailoring on job pages (placeholders, greeting, evidenced-skills
+  paragraph; missing skills surfaced, never claimed). Verified end-to-end
+  with two throwaway accounts, then cleaned up (owner's real resume preserved
+  unclaimed for their first registration).
 - **2026-12-11 — Location detection + location-based fetching, at user's
   request.** User asked to fetch based on location and obtain the user's
   location via IP or location services. → Added `LocationCard` (dashboard):

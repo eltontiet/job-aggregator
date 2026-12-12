@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { scoreJobAgainstResume } from "@/lib/matching";
 import { JobCard } from "@/components/JobCard";
@@ -8,13 +10,17 @@ import { LocationCard } from "@/components/LocationCard";
 export const dynamic = "force-dynamic";
 
 export default async function DashboardPage() {
-  const [jobCount, applicationCount, sources, latestResume, lastRun, recentJobs] = await Promise.all([
-    prisma.job.count(),
-    prisma.application.count(),
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+
+  const [jobCount, duplicateCount, applicationCount, sources, latestResume, lastRun, recentJobs] = await Promise.all([
+    prisma.job.count({ where: { duplicateOfId: null } }),
+    prisma.job.count({ where: { duplicateOfId: { not: null } } }),
+    prisma.application.count({ where: { userId: user.id } }),
     prisma.job.groupBy({ by: ["source"], _count: true }),
-    prisma.resume.findFirst({ orderBy: { createdAt: "desc" } }),
+    prisma.resume.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
     prisma.ingestionRun.findFirst({ orderBy: { createdAt: "desc" } }),
-    prisma.job.findMany({ orderBy: { createdAt: "desc" }, take: 200 }),
+    prisma.job.findMany({ where: { duplicateOfId: null }, orderBy: { createdAt: "desc" }, take: 200 }),
   ]);
 
   const scored = recentJobs
@@ -31,6 +37,15 @@ export default async function DashboardPage() {
           <p className="mt-1 text-sm text-stone-600">
             {jobCount} jobs indexed · {applicationCount} tracked applications
             {sources.length > 0 && <> · sources: {sources.map((s) => `${s.source} (${s._count})`).join(", ")}</>}
+            {duplicateCount > 0 && (
+              <>
+                {" "}· {duplicateCount} cross-source duplicates hidden (
+                <Link href="/jobs?duplicates=only" className="font-medium underline">
+                  review them
+                </Link>
+                )
+              </>
+            )}
           </p>
           {lastRun && (
             <p className="mt-1 text-xs text-stone-500">

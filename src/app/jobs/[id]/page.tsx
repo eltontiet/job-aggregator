@@ -1,26 +1,44 @@
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { scoreJobAgainstResume } from "@/lib/matching";
 import { MatchBadge } from "@/components/MatchBadge";
 import { SaveJobButton } from "@/components/SaveJobButton";
+import { TailoredCoverLetter } from "@/components/TailoredCoverLetter";
 
 export const dynamic = "force-dynamic";
 
 export default async function JobDetailPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+
   const { id } = await params;
   const job = await prisma.job.findUnique({ where: { id } });
   if (!job) notFound();
 
-  const latestResume = await prisma.resume.findFirst({ orderBy: { createdAt: "desc" } });
+  const latestResume = await prisma.resume.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } });
   const match = scoreJobAgainstResume(job, latestResume);
-  const existingApplication = await prisma.application.findFirst({ where: { jobId: job.id } });
+  const existingApplication = await prisma.application.findFirst({ where: { userId: user.id, jobId: job.id } });
+  const canonical = job.duplicateOfId
+    ? await prisma.job.findUnique({ where: { id: job.duplicateOfId }, select: { id: true, title: true, company: true, source: true } })
+    : null;
 
   return (
     <div className="space-y-6">
       <Link href="/jobs" className="text-sm font-medium text-stone-900 hover:underline">
         ← Back to jobs
       </Link>
+
+      {canonical && (
+        <div className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900 ring-1 ring-amber-200">
+          This posting was marked as a <strong>duplicate</strong> of an earlier one from another source:{" "}
+          <Link href={`/jobs/${canonical.id}`} className="font-semibold underline">
+            {canonical.title} at {canonical.company} (via {canonical.source})
+          </Link>
+          . Track the canonical posting instead to avoid double-applying.
+        </div>
+      )}
 
       <div className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-stone-200">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -31,6 +49,7 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
               {job.location ? ` · ${job.location}` : ""}
               {job.remote ? " · Remote" : ""}
               {job.type ? ` · ${job.type}` : ""}
+              {job.level && job.level !== "unknown" ? ` · ${job.level[0].toUpperCase() + job.level.slice(1)} level` : ""}
             </p>
             <p className="mt-1 text-xs text-stone-500">
               via {job.source}
@@ -52,7 +71,14 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
           >
             Open original posting ↗
           </a>
-          {existingApplication ? (
+          {canonical ? (
+            <Link
+              href={`/jobs/${canonical.id}`}
+              className="rounded bg-stone-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-stone-700"
+            >
+              View canonical posting
+            </Link>
+          ) : existingApplication ? (
             <span className="py-2 text-sm font-medium text-stone-700">
               Already tracked — status: <span className="capitalize">{existingApplication.status}</span> ·{" "}
               <Link href="/applications" className="underline">
@@ -116,6 +142,8 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
           </p>
         </section>
       )}
+
+      <TailoredCoverLetter jobId={job.id} />
 
       <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-stone-200">
         <h2 className="text-lg font-semibold">Job description</h2>

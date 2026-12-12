@@ -1,23 +1,41 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ResumeForm } from "@/components/ResumeForm";
 import { ResumeUploadForm } from "@/components/ResumeUploadForm";
 import { MatchBadge } from "@/components/MatchBadge";
 import { scoreJobAgainstResume } from "@/lib/matching";
+import { analyzeResume, type ResumeSuggestion } from "@/lib/resumeAdvice";
 
 export const dynamic = "force-dynamic";
 
+const SEVERITY_STYLES: Record<ResumeSuggestion["severity"], string> = {
+  high: "bg-red-100 text-red-800 ring-red-600/20",
+  medium: "bg-amber-100 text-amber-800 ring-amber-600/20",
+  low: "bg-stone-200 text-stone-700 ring-stone-600/20",
+};
+
 export default async function ResumePage() {
-  const resumes = await prisma.resume.findMany({ orderBy: { createdAt: "desc" }, take: 10 });
+  const user = await getCurrentUser();
+  if (!user) redirect("/login");
+
+  const resumes = await prisma.resume.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 10 });
   const latest = resumes[0];
 
-  // Show how the latest resume fares against recently indexed jobs,
-  // so you can see whether skills are missing from the text.
-  const recentJobs = latest ? await prisma.job.findMany({ orderBy: { createdAt: "desc" }, take: 100 }) : [];
-  const bestMatches = recentJobs
-    .map((job) => ({ job, match: scoreJobAgainstResume(job, latest) }))
-    .sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1))
-    .slice(0, 5);
+  // Show how the latest resume fares against recently indexed jobs, and
+  // derive improvement suggestions from gaps across the best-matching ones.
+  const recentJobs = latest
+    ? await prisma.job.findMany({ where: { duplicateOfId: null }, orderBy: { createdAt: "desc" }, take: 100 })
+    : [];
+  const scored = recentJobs.map((job) => ({
+    title: job.title,
+    company: job.company,
+    match: scoreJobAgainstResume(job, latest),
+    job,
+  }));
+  const bestMatches = [...scored].sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1)).slice(0, 5);
+  const suggestions = latest ? analyzeResume(latest, scored) : [];
 
   return (
     <div className="space-y-8">
@@ -66,6 +84,30 @@ export default async function ResumePage() {
               </details>
             </article>
           ))}
+        </section>
+      )}
+
+      {latest && suggestions.length > 0 && (
+        <section>
+          <h2 className="text-lg font-semibold">Improvement suggestions for “{latest.name}”</h2>
+          <p className="mt-1 text-sm text-stone-600">
+            Rule-based checks (contact info, quantification, wording, structure) plus skills your best-matching
+            postings ask for that aren&apos;t evidenced yet. Prioritised high → low.
+          </p>
+          <div className="mt-3 space-y-3">
+            {suggestions.map((s, i) => (
+              <article key={i} className="rounded-lg bg-white p-4 shadow-sm ring-1 ring-stone-200">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className={`rounded-full px-2 py-0.5 text-xs font-semibold capitalize ring-1 ring-inset ${SEVERITY_STYLES[s.severity]}`}>
+                    {s.severity}
+                  </span>
+                  <span className="text-xs font-medium tracking-wide text-stone-500 uppercase">{s.category}</span>
+                  <h3 className="font-medium">{s.title}</h3>
+                </div>
+                <p className="mt-2 text-sm text-stone-600">{s.detail}</p>
+              </article>
+            ))}
+          </div>
         </section>
       )}
 
