@@ -25,8 +25,17 @@ export async function POST(request: Request) {
   const contentType = request.headers.get("content-type") ?? "";
 
   const save = async (name: string | undefined, rawText: string, pages?: number) => {
+    // A new resume becomes active only when the user has none chosen yet;
+    // otherwise the explicitly selected resume stays active.
+    const hasDefault = await prisma.resume.findFirst({ where: { userId: user.id, isDefault: true }, select: { id: true } });
     const resume = await prisma.resume.create({
-      data: { userId: user.id, name: name?.trim() || "My Resume", rawText, skills: extractSkills(rawText) },
+      data: {
+        userId: user.id,
+        name: name?.trim() || "My Resume",
+        rawText,
+        skills: extractSkills(rawText),
+        isDefault: !hasDefault,
+      },
     });
     return NextResponse.json({ resume, pages }, { status: 201 });
   };

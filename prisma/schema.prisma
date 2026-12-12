@@ -90,6 +90,9 @@ model Resume {
   name      String   @default("My Resume")
   rawText   String
   skills    String[] @default([])
+  // The user's chosen resume for scoring (at most one per user in practice;
+  // enforced in the API). Falls back to latest upload when none is starred.
+  isDefault Boolean  @default(false)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getActiveResume } from "@/lib/resumes";
 import { scoreJobAgainstResume } from "@/lib/matching";
 import { JobCard } from "@/components/JobCard";
 import { IngestButton } from "@/components/IngestButton";
@@ -18,7 +19,7 @@ export default async function DashboardPage() {
     prisma.job.count({ where: { duplicateOfId: { not: null } } }),
     prisma.application.count({ where: { userId: user.id } }),
     prisma.job.groupBy({ by: ["source"], _count: true }),
-    prisma.resume.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } }),
+    getActiveResume(user.id),
     prisma.ingestionRun.findFirst({ orderBy: { createdAt: "desc" } }),
     prisma.job.findMany({ where: { duplicateOfId: null }, orderBy: { createdAt: "desc" }, take: 200 }),
   ]);

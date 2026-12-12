@@ -81,6 +81,7 @@ prisma/
 src/
   lib/
     db.ts              PrismaClient singleton
+    resumes.ts         getActiveResume(userId): starred resume, else latest upload
     auth.ts            bcrypt hashing + DB sessions (see §4); cookie.ts = cookie name (edge-safe)
     extract.ts         shared PDF/TXT upload extraction (unpdf), UploadError
     level.ts           detectLevel(title) + LEVEL_FILTERS for the Jobs UI
@@ -205,6 +206,17 @@ Dockerfile / docker-compose.yml / docker-entrypoint.sh
   paragraph naming skills the posting asks for that the resume evidences
   (plus description skills evidenced by the resume). It never claims
   missing skills — those are reported separately in the UI.
+- **Active resume selection**: one resume per user may be `isDefault`
+  (starred) and drives all scoring (`getActiveResume`); new uploads only
+  auto-star when no starred resume exists. Resume page shows per-resume
+  best/top-10-average match stats + a Recommended badge (highest top-10
+  average); job pages show the best resume *for that job* when you have
+  several. DELETE removes a resume (promoting the latest remaining to
+  starred if needed; applications keep their score snapshot).
+- **Fetch volume**: JSearch `num_pages` (default 3, `JSEARCH_NUM_PAGES`),
+  SerpApi `next_page_token` loop (default 3 pages, `SERPAPI_NUM_PAGES`),
+  LinkedIn `start=0,25` (description enrichment capped at 25). Jobs API
+  limit default 100 / max 500; Jobs page shows up to 500.
 
 ## 5. Running, developing, verifying
 
@@ -414,6 +426,20 @@ Gotchas learned the hard way:
 _Newest first. Add an entry for every new user instruction, and update the
 sections above to match._
 
+- **2026-12-12 — Resume deletion/selection/recommendation + larger fetches
+  (user's request).** → DELETE/PATCH `/api/resumes/[id]` (owner-only; delete
+  promotes latest remaining to active), starred `isDefault` active-resume
+  model via `getActiveResume` everywhere scoring happens (new uploads
+  auto-star only when none starred), Resume page per-resume stats +
+  Recommended badge, job-page best-resume-for-this-job with per-resume save.
+  Volume: JSearch 3 pages/query, SerpApi up-to-3-page token loop, LinkedIn
+  2 start offsets (enrichment capped 25), Jobs API limit 100/500. Verified
+  live with a temp account: upload×2 (first auto-starred), PATCH switch
+  changed 72 job scores, Recommended/stats/actions rendered, delete
+  promoted the remaining resume. Pagination: JSearch Vancouver fetched 52,
+  SerpApi 55 (both created all-new); LinkedIn hit 429 (unverified volume).
+  Temp account deleted after; owner's real account (registered meanwhile)
+  untouched — their real resume was set active at their account level.
 - **2026-12-12 — Vancouver JSearch test at user's request.** User noted
   keeping the first-user claim isn't important to them (they hold their own
   resume copy); claim logic retained anyway as a harmless safeguard — test

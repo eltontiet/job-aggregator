@@ -32,7 +32,7 @@ Then:
 
 1. Optionally set your location on the dashboard (**Detect my location** via browser, IP suggestion, or manual entry) so portal fetches bias near you. Then click **Fetch latest jobs** (RemoteOK, Arbeitnow, LinkedIn, and — with `SERPAPI_KEY` set — Google Jobs aggregating LinkedIn/Indeed/Glassdoor), or seed samples:
    `docker compose run --rm app node prisma/seed.mjs`
-2. Go to **Resume**, upload your resume as a PDF/TXT (text is extracted server-side) or paste its text, save.
+2. Go to **Resume**, upload your resume as a PDF/TXT (text is extracted server-side) or paste its text, save. Keep multiple tailored versions if you like: star one as **active** (drives all scoring), delete old ones, and see a Recommended badge + per-resume match stats.
 3. **Jobs** now show match %; open one to see matched vs missing skills, and save it to track.
 
 ## Deploying on your VPS
@@ -85,6 +85,7 @@ npm run dev                 # http://localhost:3000
 prisma/schema.prisma          Job, Resume, Application, IngestionRun, SearchProfile
 prisma/seed.mjs               sample jobs + sample resume for an instant demo
 src/lib/db.ts                 Prisma singleton
+src/lib/resumes.ts            active-resume resolution (starred, else latest)
 src/lib/auth.ts               bcrypt passwords + DB sessions (hashed tokens, httpOnly cookie)
 src/lib/cookie.ts             session cookie name (edge-safe)
 src/lib/level.ts              role-level detection (intern…executive) + filter options
@@ -150,6 +151,7 @@ shown on each job page as concrete resume advice ("Missing: kubernetes, terrafor
 | `POST /api/ingest` `{source?, location?}` | fetch & upsert from all/one source, optionally biased to a location (falls back to the saved location) |
 | `GET/POST/DELETE /api/location` | get/set/clear your saved location label |
 | `GET /api/location/ip` | approximate location suggestion from the request IP (confirm in UI before use) |
-| `POST /api/resumes` `{name?, rawText}` or multipart `{file, name?}` | save resume (pasted text, or PDF/TXT upload with text extraction), auto-detect skills |
+| `POST /api/resumes` `{name?, rawText}` or multipart `{file, name?}` | save resume (pasted text, or PDF/TXT upload), auto-detect skills |
+| `PATCH /api/resumes/:id` `{isDefault:true}` / `DELETE /api/resumes/:id` | make a resume the active one / delete a saved resume |
 | `POST /api/cover-letters` (JSON or multipart) / `POST /api/cover-letters/tailor` `{jobId}` | save a cover letter template; generate a per-job tailored draft |
 | `POST /api/applications` `{jobId}` / `PATCH /api/applications/:id` `{status}` | track & move applications |

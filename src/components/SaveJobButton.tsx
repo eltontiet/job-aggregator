@@ -3,7 +3,15 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 
-export function SaveJobButton({ jobId }: { jobId: string }) {
+export function SaveJobButton({
+  jobId,
+  resumeId,
+  label,
+}: {
+  jobId: string;
+  resumeId?: string;
+  label?: string;
+}) {
   const router = useRouter();
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
@@ -13,7 +21,7 @@ export function SaveJobButton({ jobId }: { jobId: string }) {
       const response = await fetch("/api/applications", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ jobId }),
+        body: JSON.stringify(resumeId ? { jobId, resumeId } : { jobId }),
       });
       if (!response.ok) throw new Error(`Request failed (${response.status})`);
       setState("saved");
@@ -33,7 +41,7 @@ export function SaveJobButton({ jobId }: { jobId: string }) {
       disabled={state === "saving"}
       className="rounded bg-stone-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-stone-700 disabled:opacity-60"
     >
-      {state === "saving" ? "Saving…" : state === "error" ? "Retry save" : "Save & track this job"}
+      {state === "saving" ? "Saving…" : state === "error" ? "Retry save" : (label ?? "Save & track this job")}
     </button>
   );
 }

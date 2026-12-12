@@ -80,9 +80,11 @@ export const jsearchSource: JobSource = {
       // NOTE: RapidAPI sunset the legacy /search endpoint (returns
       // "Endpoint '/search' does not exist"); /search-v2 is current
       // (cursor pagination — first page needs no cursor).
+      // num_pages costs 1 credit per page; default 3 pages (30 jobs/query).
+      const numPages = Math.min(Math.max(parseInt(process.env.JSEARCH_NUM_PAGES || "3", 10) || 3, 1), 10);
       const params = new URLSearchParams({
         query: fullQuery,
-        num_pages: "1",
+        num_pages: String(numPages),
         country,
       });
 

@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getActiveResume } from "@/lib/resumes";
 import { LEVEL_FILTERS } from "@/lib/level";
 import { scoreJobAgainstResume } from "@/lib/matching";
 import { JobCard } from "@/components/JobCard";
@@ -52,10 +53,10 @@ export default async function JobsPage({
       ...(remote === "on" ? { remote: true } : {}),
     },
     orderBy: { createdAt: "desc" },
-    take: 200,
+    take: 500,
   });
 
-  const latestResume = await prisma.resume.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } });
+  const latestResume = await getActiveResume(user.id);
 
   const scored = jobs.map((job) => ({ job, match: scoreJobAgainstResume(job, latestResume) }));
   if (sort === "match") {

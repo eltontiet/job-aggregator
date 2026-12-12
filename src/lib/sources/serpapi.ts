@@ -21,6 +21,7 @@ interface SerpApiResponse {
   // (older/alternate shapes used `jobs` — accept both).
   jobs_results?: SerpApiGoogleJob[];
   jobs?: SerpApiGoogleJob[];
+  serpapi_pagination?: { next_page_token?: string };
   error?: string;
 }
 
@@ -51,25 +52,31 @@ export const serpApiGoogleJobsSource: JobSource = {
     const jobs: NormalizedJob[] = [];
     const seen = new Set<string>();
 
-    const search = async (q: string, loc?: string): Promise<SerpApiResponse> => {
+    const search = async (q: string, loc?: string, nextPageToken?: string): Promise<SerpApiResponse> => {
       const url =
         "https://serpapi.com/search.json?engine=google_jobs" +
         `&q=${encodeURIComponent(q)}&hl=en&api_key=${encodeURIComponent(apiKey)}` +
-        (loc ? `&location=${encodeURIComponent(loc)}` : "");
+        (loc ? `&location=${encodeURIComponent(loc)}` : "") +
+        (nextPageToken ? `&next_page_token=${encodeURIComponent(nextPageToken)}` : "");
       const response = await fetch(url, { next: { revalidate: 0 } });
       if (!response.ok) throw new Error(`SerpApi responded HTTP ${response.status}`);
       return (await response.json()) as SerpApiResponse;
     };
 
+    // SERPAPI_NUM_PAGES pages per query (each page is one search credit).
+    const maxPages = Math.min(Math.max(parseInt(process.env.SERPAPI_NUM_PAGES || "3", 10) || 3, 1), 5);
+
     for (const query of getSearchQueries()) {
-      let payload = await search(query, location);
+     let nextPageToken: string | undefined;
+     for (let pageIdx = 0; pageIdx < maxPages; pageIdx++) {
+      let payload = await search(query, location, nextPageToken);
       // Google Jobs location search is effectively US-centric: non-US places
       // (verified: Berlin in several formats, 2026-12-11) return a
       // "hasn't returned any results" error instead of jobs. Degrade to a
       // global search for that query rather than failing the whole source;
       // the Jobs page location filter still narrows results afterwards.
-      if (payload.error?.includes("hasn't returned any results") && location) {
-        payload = await search(query, undefined);
+      if (payload.error?.includes("hasn't returned any results") && location && pageIdx === 0) {
+        payload = await search(query, undefined, nextPageToken);
       }
       if (payload.error) throw new Error(`SerpApi error: ${payload.error}`);
 
@@ -111,6 +118,9 @@ export const serpApiGoogleJobsSource: JobSource = {
           postedAt: undefined,
         });
       }
+      nextPageToken = payload.serpapi_pagination?.next_page_token;
+      if (!nextPageToken) break;
+     }
     }
 
     return jobs;

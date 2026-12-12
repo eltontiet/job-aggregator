@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentUser, unauthorized } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getActiveResume } from "@/lib/resumes";
 import { scoreJobAgainstResume } from "@/lib/matching";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
   const remote = searchParams.get("remote") === "true";
   const source = searchParams.get("source")?.trim();
   const duplicates = searchParams.get("duplicates");
-  const limit = Math.min(Number(searchParams.get("limit") ?? 50) || 50, 200);
+  const limit = Math.min(Number(searchParams.get("limit") ?? 100) || 100, 500);
 
   const jobs = await prisma.job.findMany({
     where: {
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     take: limit,
   });
 
-  const latestResume = await prisma.resume.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } });
+  const latestResume = await getActiveResume(user.id);
 
   return NextResponse.json({
     jobs: jobs.map((job) => ({

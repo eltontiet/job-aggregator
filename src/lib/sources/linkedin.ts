@@ -39,9 +39,10 @@ export const linkedinSource: JobSource = {
     const seen = new Set<string>();
 
     for (const query of getSearchQueries()) {
+     for (const start of [0, 25]) {
       const searchUrl =
         "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search" +
-        `?keywords=${encodeURIComponent(query)}&start=0` +
+        `?keywords=${encodeURIComponent(query)}&start=${start}` +
         (location ? `&location=${encodeURIComponent(location)}` : "");
       const html = await fetchHtml(searchUrl, "LinkedIn");
 
@@ -74,6 +75,7 @@ export const linkedinSource: JobSource = {
           postedAt: parsedDate && !Number.isNaN(parsedDate.getTime()) ? parsedDate : undefined,
         });
       }
+     }
     }
 
     if (jobs.length === 0) {
@@ -82,7 +84,8 @@ export const linkedinSource: JobSource = {
 
     // Best-effort description enrichment from each posting page.
     // Sequential with a pause: parallel bursts get HTTP 429 from LinkedIn.
-    for (const job of jobs) {
+    // Capped at 25 fetches to bound runtime/rate-limit risk with pagination.
+    for (const job of jobs.slice(0, 25)) {
       try {
         const page = await fetchHtml(job.url, "LinkedIn job page");
         job.description = extractDescription(page);

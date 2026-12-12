@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentUser, unauthorized } from "@/lib/auth";
 import { tailorCoverLetter } from "@/lib/coverLetter";
 import { prisma } from "@/lib/db";
+import { getActiveResume } from "@/lib/resumes";
 import { scoreJobAgainstResume } from "@/lib/matching";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const resume = await prisma.resume.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } });
+  const resume = await getActiveResume(user.id);
   const match = scoreJobAgainstResume(job, resume);
 
   const tailored = tailorCoverLetter(

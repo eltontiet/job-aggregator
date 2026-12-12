@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { getActiveResume } from "@/lib/resumes";
 import { scoreJobAgainstResume } from "@/lib/matching";
 import { MatchBadge } from "@/components/MatchBadge";
 import { SaveJobButton } from "@/components/SaveJobButton";
@@ -17,9 +18,12 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
   const job = await prisma.job.findUnique({ where: { id } });
   if (!job) notFound();
 
-  const latestResume = await prisma.resume.findFirst({ where: { userId: user.id }, orderBy: { createdAt: "desc" } });
+  const latestResume = await getActiveResume(user.id);
   const match = scoreJobAgainstResume(job, latestResume);
   const existingApplication = await prisma.application.findFirst({ where: { userId: user.id, jobId: job.id } });
+  const userResumes = await prisma.resume.findMany({ where: { userId: user.id }, orderBy: { createdAt: "desc" }, take: 10 });
+  const resumeScores = userResumes.map((resume) => ({ resume, match: scoreJobAgainstResume(job, resume) }));
+  const bestEntry = [...resumeScores].sort((a, b) => (b.match?.score ?? -1) - (a.match?.score ?? -1))[0];
   const canonical = job.duplicateOfId
     ? await prisma.job.findUnique({ where: { id: job.duplicateOfId }, select: { id: true, title: true, company: true, source: true } })
     : null;
@@ -140,6 +144,34 @@ export default async function JobDetailPage({ params }: { params: Promise<{ id: 
           <p className="mt-4 text-xs text-stone-500">
             Rule-based v1 scoring (see src/lib/matching.ts). LLM-generated resume tailoring suggestions are on the roadmap.
           </p>
+        </section>
+      )}
+
+      {userResumes.length > 1 && bestEntry?.match && (
+        <section className="rounded-lg bg-white p-6 shadow-sm ring-1 ring-stone-200">
+          <h2 className="text-lg font-semibold">Best resume for this job</h2>
+          <p className="mt-2 text-sm text-stone-600">
+            “{bestEntry.resume.name}” scores{" "}
+            <strong>{bestEntry.match.score}%</strong>
+            {latestResume && bestEntry.resume.id === latestResume.id ? " (your active resume)" : " (not your active resume)"}.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {resumeScores.map(({ resume, match }) => (
+              <span
+                key={resume.id}
+                className={`rounded px-2 py-0.5 text-xs font-medium ${
+                  resume.id === bestEntry.resume.id ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-700"
+                }`}
+              >
+                {resume.name}: {match?.score ?? "—"}%
+              </span>
+            ))}
+          </div>
+          {!existingApplication && !canonical && (
+            <div className="mt-4">
+              <SaveJobButton jobId={job.id} resumeId={bestEntry.resume.id} label={`Save with “${bestEntry.resume.name}”`} />
+            </div>
+          )}
         </section>
       )}
 
